@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PBS Agent</title>
+<link rel="icon" href="images/icon_32.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><img src="images/icon_32.png" alt=""><span>PBS Agent for Synology</span></div>
+  <div id="hdr-info"></div>
+</header>
+<div class="layout">
+  <nav id="nav">
+    <a data-tab="overview" class="active">Overview</a>
+    <a data-tab="server">Server</a>
+    <a data-tab="backup">Folders</a>
+    <a data-tab="schedule">Schedule</a>
+    <a data-tab="snapshots">Snapshots</a>
+    <a data-tab="log">Log</a>
+  </nav>
+  <main>
+    <div id="denied" class="fullmsg hidden"></div>
+
+    <!-- Overview -->
+    <section id="tab-overview" class="tab active">
+      <div id="setup-hint" class="warnbox hidden"></div>
+      <div class="card">
+        <div class="state"><span id="st-dot" class="dot off"></span><span id="st-text">Loading…</span></div>
+        <div id="st-progress" class="hidden">
+          <div class="bar"><div id="st-bar"></div></div>
+          <div class="grid small">
+            <span class="k">Archive</span><span id="pr-archive"></span>
+            <span class="k">Current</span><span id="pr-path" class="ellipsis"></span>
+            <span class="k">Files</span><span id="pr-files"></span>
+            <span class="k">Read</span><span id="pr-total"></span>
+            <span class="k">Uploaded</span><span id="pr-upload"></span>
+            <span class="k">Reused</span><span id="pr-reused"></span>
+          </div>
+        </div>
+        <div class="grid" id="st-grid">
+          <span class="k">Server</span><span id="st-server">–</span>
+          <span class="k">Schedule</span><span id="st-schedule">–</span>
+          <span class="k">Next backup</span><span id="st-next">–</span>
+          <span class="k">Last backup</span><span id="st-last">–</span>
+          <span class="k">Last success</span><span id="st-success">–</span>
+        </div>
+        <div class="row-actions">
+          <button id="btn-run" class="primary">Back up now</button>
+          <button id="btn-cancel" class="danger" disabled>Cancel</button>
+        </div>
+      </div>
+      <h3>History</h3>
+      <table>
+        <thead><tr><th>Started</th><th>Duration</th><th>Trigger</th><th>Result</th><th>Files</th><th>Size</th><th>Uploaded</th><th>Message</th></tr></thead>
+        <tbody id="history"><tr><td colspan="8" class="muted">No backups yet.</td></tr></tbody>
+      </table>
+    </section>
+
+    <!-- Server -->
+    <section id="tab-server" class="tab">
+      <h2>Proxmox Backup Server</h2>
+      <div class="field"><label for="s-host">Host</label><input id="s-host" placeholder="pbs.example.lan or 192.168.1.10">
+        <div class="help">You can paste the PBS address, e.g. https://pbs.lan:8007/</div></div>
+      <div class="field"><label for="s-port">Port</label><input id="s-port" type="number" min="1" max="65535" value="8007"></div>
+      <div class="field"><label for="s-datastore">Datastore</label><input id="s-datastore" placeholder="backup"></div>
+      <div class="field"><label for="s-namespace">Namespace <span class="muted">(optional)</span></label><input id="s-namespace" placeholder="nas"></div>
+      <div class="field"><label for="s-auth">API token ID</label><input id="s-auth" placeholder="backup@pbs!synology">
+        <div class="help">In PBS: Configuration › Access Control › API Token. Give the token (and its user) <b>DatastoreBackup</b> on <code>/datastore/&lt;name&gt;</code>.</div></div>
+      <div class="field"><label for="s-secret">Token secret</label><input id="s-secret" type="password" autocomplete="new-password">
+        <div class="help" id="s-secret-help">Leave empty to keep the stored secret.</div></div>
+      <div class="field"><label for="s-fp">Certificate fingerprint</label>
+        <div class="inline"><input id="s-fp" placeholder="aa:bb:cc:…"><button id="btn-fp">Fetch from server</button></div>
+        <div class="help">SHA-256 fingerprint shown on the PBS dashboard ("Show Fingerprint"). Empty = trust the system CA store.</div></div>
+      <div class="row-actions">
+        <button id="btn-test">Test connection</button>
+        <button class="primary save">Save</button>
+      </div>
+      <div id="test-result" class="hidden"></div>
+    </section>
+
+    <!-- Folders -->
+    <section id="tab-backup" class="tab">
+      <h2>Folders to back up</h2>
+      <div class="help">Each folder becomes one <code>.pxar</code> archive in snapshot <code>host/<span id="b-id-preview"></span>/…</code>. Single files can be browsed and restored in the PBS web UI.</div>
+      <div id="sources"></div>
+      <div class="inline">
+        <select id="share-pick"><option value="">Add a shared folder…</option></select>
+        <button id="btn-add-custom">Add path</button>
+        <button id="btn-refresh-shares" title="Reload shared folders">↻</button>
+      </div>
+      <div id="share-warn" class="warnbox hidden"></div>
+
+      <div class="field"><label for="b-id">Backup ID</label><input id="b-id">
+        <div class="help">Group name on the server. Default: the NAS host name.</div></div>
+      <div class="field"><label for="b-exclude">Exclude patterns</label><textarea id="b-exclude" rows="5" placeholder="*/Downloads/*.iso&#10;/volume1/video/tmp"></textarea>
+        <div class="help">One glob per line, matched on the full path (<code>*</code> also matches <code>/</code>).</div></div>
+      <div class="field check"><label><input type="checkbox" id="b-defex"> Skip Synology system folders (<code>@eaDir</code>, <code>#recycle</code>, <code>#snapshot</code>, <code>.DS_Store</code>, …)</label></div>
+      <div class="field check"><label><input type="checkbox" id="b-snap"> Back up from a btrfs snapshot (consistent copy; needs root, see README)</label></div>
+      <div class="field check"><label><input type="checkbox" id="b-owner"> Keep owner, group and permissions</label></div>
+      <div class="field check"><label><input type="checkbox" id="b-links"> Store symbolic links</label></div>
+      <div class="field"><label for="b-conc">Parallel uploads</label><input id="b-conc" type="number" min="1" max="32">
+        <div class="help">Lower this (2–4) on ARM models such as the DS1515 if the NAS gets slow during backups.</div></div>
+      <div class="row-actions"><button class="primary save">Save</button></div>
+    </section>
+
+    <!-- Schedule -->
+    <section id="tab-schedule" class="tab">
+      <h2>Schedule</h2>
+      <div class="field check"><label><input type="checkbox" id="c-enabled"> Run backups automatically</label></div>
+      <div class="field"><label for="c-kind">Repeat</label>
+        <select id="c-kind"><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="interval">Every N hours</option></select></div>
+      <div class="field" id="c-time-f"><label for="c-time">Time</label><input id="c-time" type="time"></div>
+      <div class="field" id="c-days-f"><label>Days</label><div id="c-days" class="days"></div></div>
+      <div class="field" id="c-int-f"><label for="c-int">Hours between backups</label><input id="c-int" type="number" min="1" max="168"></div>
+      <div class="field check"><label><input type="checkbox" id="c-missed"> Catch up on a missed backup after the NAS was off</label></div>
+      <div class="help">Retention is not configured here: set up a prune job for the datastore in PBS. The agent never deletes snapshots.</div>
+      <div class="row-actions"><button class="primary save">Save</button></div>
+    </section>
+
+    <!-- Snapshots -->
+    <section id="tab-snapshots" class="tab">
+      <h2>Snapshots on the server</h2>
+      <div class="row-actions"><button id="btn-snaps">Refresh</button></div>
+      <table>
+        <thead><tr><th>Time</th><th>Size</th><th>Protected</th><th>Comment</th></tr></thead>
+        <tbody id="snaps"><tr><td colspan="4" class="muted">Press Refresh to load.</td></tr></tbody>
+      </table>
+      <div class="help">Restore single files from the PBS web UI (Datastore › Content › File Restore) or whole archives with <code>proxmox-backup-client restore</code>.</div>
+    </section>
+
+    <!-- Log -->
+    <section id="tab-log" class="tab">
+      <div class="inline"><button id="btn-log">Refresh</button><label class="check"><input type="checkbox" id="log-auto" checked> Auto-refresh</label></div>
+      <pre id="logbox"></pre>
+    </section>
+  </main>
+</div>
+<div id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>

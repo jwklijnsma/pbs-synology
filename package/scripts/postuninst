@@ -1,0 +1,8 @@
+#!/bin/sh
+# Remove the btrfs snapshot folders the agent may have created (they are
+# empty unless a backup was interrupted; stale snapshots are deleted by the
+# daemon at start-up).
+for d in /volume*/@pbsagent-snapshots; do
+    [ -d "$d" ] && rmdir "$d" 2>/dev/null
+done
+exit 0
