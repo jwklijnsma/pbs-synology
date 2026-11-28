@@ -2,3 +2,5 @@
 /dist
 /site
 *.spk
+site/
+.cache/
