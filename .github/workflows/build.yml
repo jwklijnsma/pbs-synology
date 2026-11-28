@@ -72,7 +72,7 @@ jobs:
             tools/build-spk.sh ${{ matrix.arch }} $DSM "$BIN" dist "$VERSION" "${{ github.run_number }}"
           done
           cp "$BIN" "dist/pbs-agent-${{ matrix.arch }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: spk-${{ matrix.arch }}
           path: dist/*
@@ -90,7 +90,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
