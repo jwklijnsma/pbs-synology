@@ -1,0 +1,15 @@
+{
+  ".url": {
+    "SYNO.SDS._ThirdParty.App.PBSAgent": {
+      "type": "url",
+      "title": "PBS Agent",
+      "desc": "Back up shared folders to Proxmox Backup Server",
+      "icon": "images/icon_{0}.png",
+      "url": "webman/3rdparty/PBSAgent/index.html",
+      "urlTarget": "_syno_pbsagent",
+      "allUsers": false,
+      "grantPrivilege": "local",
+      "advanceGrantPrivilege": true
+    }
+  }
+}

@@ -1,0 +1,113 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets
+      - name: check web UI script
+        run: node --check package/ui/app.js
+      - name: check shell scripts
+        run: |
+          sudo apt-get install -y shellcheck >/dev/null
+          shellcheck -S warning -s sh package/scripts/* package/ui/api.cgi package/etc/env.sh
+          shellcheck -S warning tools/build-spk.sh
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # DS1515+, DS415+, DS918+ ... (Intel Atom / Celeron / Xeon, AMD Ryzen)
+          - arch: x86_64
+            target: x86_64-unknown-linux-musl
+          # DS1515, DS715, DS2015xs, DS215+ (Annapurna Labs Alpine AL-314/212/514), Armada
+          - arch: armv7
+            target: armv7-unknown-linux-musleabihf
+          # DS214play, DS415play (Intel Atom CE5335, evansport)
+          - arch: i686
+            target: i686-unknown-linux-musl
+          # DS218, DS118, DS220j ... (Realtek RTD1296/1619B)
+          - arch: armv8
+            target: aarch64-unknown-linux-musl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - name: install zig + cargo-zigbuild
+        run: pip install ziglang cargo-zigbuild
+      - name: build static binary
+        run: cargo zigbuild --release --locked --target ${{ matrix.target }} -p pbs-agent
+      - name: package
+        run: |
+          VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)
+          BIN=target/${{ matrix.target }}/release/pbs-agent
+          file "$BIN"
+          for DSM in 6 7; do
+            tools/build-spk.sh ${{ matrix.arch }} $DSM "$BIN" dist "$VERSION" "${{ github.run_number }}"
+          done
+          cp "$BIN" "dist/pbs-agent-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spk-${{ matrix.arch }}
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --title "PBS Agent for Synology ${GITHUB_REF_NAME}" \
+            --notes "Install: download the .spk for your NAS (see README) and use Package Center › Manual Install, or add the package source https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ ."
+      - name: build Package Center source
+        run: python3 tools/make-repo.py dist site "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
