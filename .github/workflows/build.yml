@@ -105,7 +105,7 @@ jobs:
             --notes "Install: download the .spk for your NAS (see README) and use Package Center › Manual Install, or add the package source https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ ."
       - name: build Package Center source
         run: python3 tools/make-repo.py dist site "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
