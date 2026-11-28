@@ -1,0 +1,81 @@
+# PBS Agent for Synology documentation - built with Zensical (https://zensical.org), same design as shift-mox
+#   pip install -r requirements-docs.txt
+#   zensical serve            # preview on http://localhost:8000
+#   zensical build --strict   # what CI runs
+
+[project]
+site_name = "PBS Agent for Synology"
+site_description = "Back up Synology shared folders to a Proxmox Backup Server on a schedule, configured from a DSM web UI"
+site_url = "https://jwklijnsma.github.io/pbs-synology/"
+repo_url = "https://github.com/jwklijnsma/pbs-synology"
+repo_name = "jwklijnsma/pbs-synology"
+edit_uri = "edit/main/docs/"
+copyright = "PBS Agent for Synology - based on voltpods/Windows-Agent-for-PBS"
+nav = [
+  { "Home" = "index.md" },
+  { "Getting started" = [
+    { "Install" = "install.md" },
+    { "Set up" = "setup.md" },
+  ] },
+  { "Usage" = [
+    { "Btrfs snapshots and root" = "snapshots.md" },
+    { "Command line" = "cli.md" },
+    { "Restore" = "restore.md" },
+  ] },
+  { "Reference" = [
+    { "Security" = "security.md" },
+    { "Building" = "building.md" },
+    { "License" = "license.md" },
+  ] },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.action.edit",
+  "content.code.annotate",
+  "content.code.copy",
+  "navigation.footer",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "search.highlight",
+]
+
+[project.theme.icon]
+logo = "material/nas"
+repo = "fontawesome/brands/github"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "blue"
+accent = "deep orange"
+toggle.icon = "material/weather-night"
+toggle.name = "Dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "blue"
+accent = "deep orange"
+toggle.icon = "material/weather-sunny"
+toggle.name = "Light mode"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.snippets = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.superfences.custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]
