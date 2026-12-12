@@ -53,14 +53,20 @@ jobs:
             target: aarch64-unknown-linux-musl
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
+      # the self-hosted runner has a distro rustup (no --force-non-host), so no dtolnay action
+      - name: rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+          rustup default stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
       - name: install zig + cargo-zigbuild
-        run: pip install ziglang cargo-zigbuild
+        # the runner's Python is externally managed (PEP 668): use a venv
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig-venv"
+          "$RUNNER_TEMP/zig-venv/bin/pip" install ziglang cargo-zigbuild
+          echo "$RUNNER_TEMP/zig-venv/bin" >> "$GITHUB_PATH"
       - name: build static binary
         run: cargo zigbuild --release --locked --target ${{ matrix.target }} -p pbs-agent
       - name: package
