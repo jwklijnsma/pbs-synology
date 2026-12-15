@@ -107,7 +107,7 @@ impl BackupSession {
             .method("GET")
             .uri(format!("/api2/json/backup?{}", encode_query(&q)))
             .header("Host", client.host_header())
-            .header("User-Agent", concat!("pbs-agent-windows/", env!("CARGO_PKG_VERSION")))
+            .header("User-Agent", concat!("pbs-agent-synology/", env!("CARGO_PKG_VERSION")))
             .header("Authorization", client.auth_header())
             .header("Connection", "upgrade")
             .header("Upgrade", PROTOCOL_ID)

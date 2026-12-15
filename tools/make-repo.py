@@ -127,8 +127,11 @@ def main():
         f"<td class=p>{p}</td></tr>"
         for d, a, p, u, s, v in sorted(index_rows, key=lambda r: (-int(r[0]), r[1]))
     )
-    with open(os.path.join(site, "index.html"), "w") as f:
+    # The docs site owns index.html when both are published together.
+    landing = "packages.html" if os.path.exists(os.path.join(site, "index.html")) else "index.html"
+    with open(os.path.join(site, landing), "w") as f:
         f.write(PAGE.replace("@ROWS@", rows).replace("@BASE@", base))
+    print(f"landing page: {landing}")
     with open(os.path.join(site, ".nojekyll"), "w") as f:
         f.write("")
     return 0
