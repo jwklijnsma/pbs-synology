@@ -1,11 +1,21 @@
 name: build
 
+# Builds and tests on every push / PR. release.yml calls it with the new tag:
+# then the packages are attached to that GitHub release and the docs workflow
+# republishes GitHub Pages with the Package Center source.
+# (Tags made with the workflow token don't start workflows themselves, so a
+# tag-push trigger would never fire.)
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag (vX.Y.Z) to build and attach the packages to
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -51,8 +61,12 @@ jobs:
           # DS218, DS118, DS220j ... (Realtek RTD1296/1619B)
           - arch: armv8
             target: aarch64-unknown-linux-musl
+    env:
+      TAG: ${{ inputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag }}
       # the self-hosted runner has a distro rustup (no --force-non-host), so no dtolnay action
       - name: rust toolchain
         run: |
@@ -67,11 +81,17 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/zig-venv"
           "$RUNNER_TEMP/zig-venv/bin/pip" install ziglang cargo-zigbuild
           echo "$RUNNER_TEMP/zig-venv/bin" >> "$GITHUB_PATH"
+      - name: version
+        run: |
+          # release: the tag (v0.1.3 -> 0.1.3); otherwise the crate version
+          if [ -n "$TAG" ]; then VERSION=${TAG#v}; else VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1); fi
+          echo "PBS_AGENT_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "version $VERSION"
       - name: build static binary
         run: cargo zigbuild --release --locked --target ${{ matrix.target }} -p pbs-agent
       - name: package
         run: |
-          VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)
+          VERSION=$PBS_AGENT_VERSION
           BIN=target/${{ matrix.target }}/release/pbs-agent
           file "$BIN"
           for DSM in 6 7; do
@@ -83,37 +103,27 @@ jobs:
           name: spk-${{ matrix.arch }}
           path: dist/*
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  publish:
+    # only when called by release.yml for a new tag
+    if: inputs.tag != ''
     needs: build
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
     permissions:
-      contents: write
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      contents: write   # upload release assets
+      actions: write    # start the docs workflow
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
     steps:
-      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
       - name: checksums
-        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
-      - name: GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
+        run: cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS
+      - name: attach the packages to the release
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/* \
-            --title "PBS Agent for Synology ${GITHUB_REF_NAME}" \
-            --notes "Install: download the .spk for your NAS (see README) and use Package Center › Manual Install, or add the package source https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/ ."
-      - name: build Package Center source
-        run: python3 tools/make-repo.py dist site "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}"
-      - uses: actions/configure-pages@v6
-      - uses: actions/upload-pages-artifact@v5
-        with:
-          path: site
-      - id: deploy
-        uses: actions/deploy-pages@v5
+          gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          echo "### Attached $(ls dist | wc -l) files to $TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: republish GitHub Pages (docs + Package Center source)
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main

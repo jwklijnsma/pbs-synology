@@ -6,7 +6,7 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: [docs/**, zensical.toml, requirements-docs.txt, .github/workflows/docs.yml]
+    paths: [docs/**, zensical.toml, requirements-docs.txt, tools/make-repo.py, .github/workflows/docs.yml]
   pull_request:
     paths: [docs/**, zensical.toml, requirements-docs.txt, .github/workflows/docs.yml]
   workflow_dispatch:
@@ -31,6 +31,20 @@ jobs:
       - run: pip install -r requirements-docs.txt
       # --strict: fail on warnings such as links to missing pages or anchors
       - run: zensical build --clean --strict
+      # Pages holds both the docs and the Package Center source (dsm6/…, dsm7/…),
+      # so every deploy re-adds the packages of the latest release.
+      - name: add the Package Center source (latest release)
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p spk
+          if gh release download --repo "$GITHUB_REPOSITORY" --pattern '*.spk' --dir spk 2>/dev/null \
+             && ls spk/*.spk >/dev/null 2>&1; then
+            python3 tools/make-repo.py spk site "https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+          else
+            echo "::warning::the latest release has no .spk files yet - publishing the docs without the Package Center source"
+          fi
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
         with:

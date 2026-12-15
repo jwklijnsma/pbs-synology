@@ -8,7 +8,7 @@ cargo zigbuild --release --target armv7-unknown-linux-musleabihf -p pbs-agent
 tools/build-spk.sh armv7 7 target/armv7-unknown-linux-musleabihf/release/pbs-agent dist
 ```
 
-CI (`.github/workflows/build.yml`) builds all four architectures for DSM 6 and DSM 7 on every push. On a `v*` tag it publishes a GitHub release and the Package Center source on GitHub Pages. Under *Settings › Pages*, set *Source* to **GitHub Actions** once.
+CI (`.github/workflows/build.yml`) builds all four architectures for DSM 6 and DSM 7 on every push. A release (`release.yml`, started by `auto-release.yml` or by hand) tags `main`, builds the packages for that tag, attaches them to the GitHub release, and republishes GitHub Pages: the docs plus the Package Center source of the latest release. Under *Settings › Pages*, set *Source* to **GitHub Actions** once.
 
 Layout:
 

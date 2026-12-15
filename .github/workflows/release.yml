@@ -143,15 +143,15 @@ jobs:
           [ -n "$PREV" ] && args+=(-f previous_tag_name="$PREV")
           gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > generated.md
           {
-            echo "## Get it"
+            site="https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}"
+            echo "## Install"
             echo
-            echo '```bash'
-            echo "git clone --branch $TAG https://github.com/$GITHUB_REPOSITORY.git"
-            echo "# or, in an existing clone:"
-            echo "git fetch --tags && git checkout $TAG"
-            echo '```'
+            echo "Download the \`.spk\` for your NAS below and use **Package Center › Manual Install**,"
+            echo "or add the Package Center source for your DSM version and CPU ($site/packages.html)."
+            echo "armv7 = DS1515 and other Annapurna Alpine / Armada models, x86_64 = DS1515+ and other Intel/AMD,"
+            echo "i686 = DS214play/DS415play, armv8 = Realtek models. The .spk files are added by the build a few minutes after the release."
             echo
-            echo "Docs: https://${GITHUB_REPOSITORY_OWNER,,}.github.io/${GITHUB_REPOSITORY#*/}/"
+            echo "Docs: $site/"
             echo
             cat generated.md
           } > notes.md
@@ -168,3 +168,14 @@ jobs:
         if: env.DRY_RUN == 'true'
         run: |
           echo "### Dry run: would release $TAG at ${SHA:0:7} (nothing tagged)" >> "$GITHUB_STEP_SUMMARY"
+
+  packages:
+    # build the .spk files for the new tag, attach them, republish Pages
+    needs: [plan, github]
+    if: needs.plan.outputs.skip != 'true' && !inputs.dry_run
+    uses: ./.github/workflows/build.yml
+    with:
+      tag: ${{ needs.plan.outputs.tag }}
+    permissions:
+      contents: write
+      actions: write

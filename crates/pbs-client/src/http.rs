@@ -120,7 +120,7 @@ impl PbsClient {
             .method(method)
             .uri(uri)
             .header("Host", self.host_header())
-            .header("User-Agent", concat!("pbs-agent-windows/", env!("CARGO_PKG_VERSION")))
+            .header("User-Agent", concat!("pbs-agent-synology/", env!("CARGO_PKG_VERSION")))
             .header("Authorization", self.auth_header())
             .header("Accept", "application/json");
         let body_bytes = match body {

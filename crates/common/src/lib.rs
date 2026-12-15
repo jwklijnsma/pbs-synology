@@ -11,4 +11,10 @@ pub mod util_fs;
 
 pub const APP_NAME: &str = "PBS Agent for Synology";
 pub const PACKAGE_NAME: &str = "PBSAgent";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Release version. CI sets `PBS_AGENT_VERSION` from the git tag (`v0.1.3` ->
+/// `0.1.3`) so the binary, the DSM package and the release agree; local builds
+/// fall back to the crate version.
+pub const VERSION: &str = match option_env!("PBS_AGENT_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
