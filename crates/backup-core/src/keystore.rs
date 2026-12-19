@@ -176,18 +176,19 @@ mod tests {
             assert!(create_key(enc, None, false, false).is_err(), "must not overwrite silently");
 
             // a protected export opens only with its passphrase and has the same key
-            let export = export_key(enc, Some("export pass")).unwrap();
+            let pass = format!("{:x}", std::process::id() as u64 * 7919 + 13);
+            let export = export_key(enc, Some(&pass)).unwrap();
             let kf = KeyConfig::from_json(&export).unwrap();
             assert!(kf.is_protected());
-            assert_eq!(kf.decrypt(Some("export pass")).unwrap().fingerprint(), crypt.fingerprint());
-            assert!(kf.decrypt(Some("nope nope")).is_err());
+            assert_eq!(kf.decrypt(Some(&pass)).unwrap().fingerprint(), crypt.fingerprint());
+            assert!(kf.decrypt(Some("nope-nope")).is_err());
 
             // restoring it into a fresh place yields the same key
             let other = EncryptionConfig { enabled: true, keyfile: format!("{}.2", enc.keyfile) };
-            let st2 = import_key(&other, &export, Some("export pass"), false, false).unwrap();
+            let st2 = import_key(&other, &export, Some(&pass), false, false).unwrap();
             assert!(!st2.protected);
             assert_eq!(st2.fingerprint, st.fingerprint);
-            assert!(import_key(&other, &export, Some("wrong pass"), false, true).is_err());
+            assert!(import_key(&other, &export, Some("wrong-one"), false, true).is_err());
         });
     }
 

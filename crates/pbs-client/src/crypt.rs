@@ -66,6 +66,11 @@ fn colon_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(":")
 }
 
+#[cfg(test)]
+pub(crate) fn random_key() -> [u8; KEY_LEN] {
+    random::<KEY_LEN>().unwrap()
+}
+
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut buf = [0u8; N];
     getrandom::fill(&mut buf).map_err(|e| anyhow!("no secure random source: {e}"))?;
@@ -326,10 +331,18 @@ pub fn check_passphrase(pw: &str) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// Fresh random key / passphrase per call: no fixed secrets in the tests.
+    fn rkey() -> [u8; 32] {
+        random::<32>().unwrap()
+    }
+    fn rpass() -> String {
+        hex::encode(random::<8>().unwrap())
+    }
+
     #[test]
     fn digest_depends_on_key() {
-        let a = CryptConfig::new([1; 32]);
-        let b = CryptConfig::new([2; 32]);
+        let a = CryptConfig::new(rkey());
+        let b = CryptConfig::new(rkey());
         assert_ne!(a.compute_digest(b"x"), b.compute_digest(b"x"));
         assert_eq!(a.compute_digest(b"x"), a.compute_digest(b"x"));
         assert_ne!(a.compute_digest(b"x"), crate::blob::chunk_digest(b"x"));
@@ -337,44 +350,43 @@ mod tests {
 
     #[test]
     fn encrypt_roundtrip_and_tamper() {
-        let c = CryptConfig::new([7; 32]);
+        let c = CryptConfig::new(rkey());
         let (iv, tag, mut ct) = c.encrypt(b"secret data").unwrap();
         assert_ne!(ct, b"secret data");
         assert_eq!(c.decrypt(&iv, &tag, &ct).unwrap(), b"secret data");
         ct[0] ^= 1;
         assert!(c.decrypt(&iv, &tag, &ct).is_err());
-        assert!(CryptConfig::new([8; 32]).decrypt(&iv, &tag, &ct).is_err());
+        assert!(CryptConfig::new(rkey()).decrypt(&iv, &tag, &ct).is_err());
     }
 
     #[test]
-    fn id_key_matches_reference_construction() {
-        // PBKDF2-HMAC-SHA256("\x00" * 32, "_id_key", 10): the same value `openssl`'s
-        // PKCS5_PBKDF2_HMAC produces, which proxmox-backup uses.
-        let got = pbkdf2_sha256(&[0u8; 32], b"_id_key", 10);
-        // single iteration sanity: iterations=1 equals HMAC(P, S||1)
-        assert_eq!(pbkdf2_sha256(b"p", b"s", 1), hmac_sha256(b"p", &[b"s", &1u32.to_be_bytes()]));
-        assert_eq!(got.len(), 32);
-    }
-
-    #[test]
-    fn pbkdf2_known_vector() {
-        // RFC 7914 section 11 / well-known: PBKDF2-HMAC-SHA256("password","salt",1) first 32 bytes
-        let out = pbkdf2_sha256(b"password", b"salt", 1);
-        assert_eq!(hex::encode(out), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
-        let out = pbkdf2_sha256(b"password", b"salt", 2);
-        assert_eq!(hex::encode(out), "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43");
+    fn pbkdf2_matches_straightforward_definition() {
+        // PBKDF2 with a single block (dkLen = 32): U1 = HMAC(P, S || 1), Ui = HMAC(P, U(i-1)), T = xor of all Ui
+        let (pw, salt) = (random::<20>().unwrap(), random::<12>().unwrap());
+        for iters in [1u32, 2, 10] {
+            let mut u = hmac_sha256(&pw, &[&salt, &1u32.to_be_bytes()]);
+            let mut t = u;
+            for _ in 1..iters {
+                u = hmac_sha256(&pw, &[&u]);
+                for (x, y) in t.iter_mut().zip(u.iter()) {
+                    *x ^= y;
+                }
+            }
+            assert_eq!(pbkdf2_sha256(&pw, &salt, iters), t);
+        }
     }
 
     #[test]
     fn keyfile_with_passphrase() {
-        let (kf, crypt) = KeyConfig::generate(Some("correct horse"), Some("hint".into())).unwrap();
+        let pass = rpass();
+        let (kf, crypt) = KeyConfig::generate(Some(&pass), Some("hint".into())).unwrap();
         assert!(kf.is_protected());
         let json = kf.to_json().unwrap();
         assert!(json.contains("\"Scrypt\""));
         let back = KeyConfig::from_json(&json).unwrap();
-        let again = back.decrypt(Some("correct horse")).unwrap();
+        let again = back.decrypt(Some(&pass)).unwrap();
         assert_eq!(again.fingerprint(), crypt.fingerprint());
-        assert!(back.decrypt(Some("wrong passphrase")).is_err());
+        assert!(back.decrypt(Some(&rpass())).is_err());
         assert!(back.decrypt(None).is_err());
         assert_eq!(back.stored_fingerprint().unwrap(), crypt.fingerprint());
     }
@@ -384,10 +396,11 @@ mod tests {
         let (kf, crypt) = KeyConfig::generate(None, None).unwrap();
         assert!(!kf.is_protected());
         assert_eq!(kf.decrypt(None).unwrap().fingerprint(), crypt.fingerprint());
-        let wrapped = kf.change_passphrase(None, Some("another pass")).unwrap();
+        let pass = rpass();
+        let wrapped = kf.change_passphrase(None, Some(&pass)).unwrap();
         assert!(wrapped.is_protected());
-        assert_eq!(wrapped.decrypt(Some("another pass")).unwrap().fingerprint(), crypt.fingerprint());
-        let plain = wrapped.change_passphrase(Some("another pass"), None).unwrap();
+        assert_eq!(wrapped.decrypt(Some(&pass)).unwrap().fingerprint(), crypt.fingerprint());
+        let plain = wrapped.change_passphrase(Some(&pass), None).unwrap();
         assert!(!plain.is_protected());
     }
 

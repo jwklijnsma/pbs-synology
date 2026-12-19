@@ -162,13 +162,13 @@ mod tests {
 
     #[test]
     fn encrypted_roundtrip() {
-        let key = CryptConfig::new([9; 32]);
+        let key = CryptConfig::new(crate::crypt::random_key());
         for data in [vec![5u8; 50_000], b"short".to_vec(), Vec::new()] {
             let blob = encode_with(&data, true, Some(&key)).unwrap();
             assert!(is_encrypted(&blob));
             assert_eq!(decode_with(&blob, Some(&key)).unwrap(), data);
             assert!(decode(&blob).is_err(), "plain decode must refuse encrypted blobs");
-            assert!(decode_with(&blob, Some(&CryptConfig::new([1; 32]))).is_err());
+            assert!(decode_with(&blob, Some(&CryptConfig::new(crate::crypt::random_key()))).is_err());
         }
         let blob = encode_with(&vec![5u8; 50_000], true, Some(&key)).unwrap();
         assert_eq!(&blob[0..8], &ENCR_COMPR_BLOB_MAGIC_1_0);
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn encrypted_corruption_detected() {
-        let key = CryptConfig::new([9; 32]);
+        let key = CryptConfig::new(crate::crypt::random_key());
         let mut blob = encode_with(b"hello world, hello world", false, Some(&key)).unwrap();
         let last = blob.len() - 1;
         blob[last] ^= 1;

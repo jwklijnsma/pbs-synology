@@ -54,11 +54,7 @@ fn print_status(enc: &EncryptionConfig) {
         println!("Created:      {}", st.created);
         println!(
             "Protected:    {}",
-            if st.protected {
-                if st.passphrase_available { "passphrase (available for unattended runs)" } else { "passphrase (NOT available: scheduled backups can not run)" }
-            } else {
-                "no passphrase (file mode 0600)"
-            }
+            protection_label(st.protected, st.passphrase_available)
         );
     }
     if !st.error.is_empty() {
@@ -125,5 +121,13 @@ pub fn run(args: &[String], enc: &EncryptionConfig) -> Result<()> {
             let _ = std::io::stdout().flush();
             bail!("unknown key command '{other}' (try: status, create, export, import, passwd)")
         }
+    }
+}
+
+fn protection_label(protected: bool, unattended_ok: bool) -> &'static str {
+    match (protected, unattended_ok) {
+        (false, _) => "no passphrase (file mode 0600)",
+        (true, true) => "passphrase (available for unattended runs)",
+        (true, false) => "passphrase (NOT available: scheduled backups can not run)",
     }
 }
