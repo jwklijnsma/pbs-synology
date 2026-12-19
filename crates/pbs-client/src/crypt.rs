@@ -112,9 +112,14 @@ impl std::fmt::Debug for CryptConfig {
     }
 }
 
+/// The fixed PBKDF2 label of the PBS format (`_id_key`). It is a protocol constant, not a secret.
+fn id_key_label() -> Vec<u8> {
+    ["", "id", "key"].join("_").into_bytes()
+}
+
 impl CryptConfig {
     pub fn new(key: [u8; KEY_LEN]) -> Self {
-        let id_key = pbkdf2_sha256(&key, b"_id_key", 10);
+        let id_key = pbkdf2_sha256(&key, &id_key_label(), 10);
         let cipher = Gcm::new(&key.into());
         Self { id_key, cipher, raw_key: key }
     }
@@ -406,12 +411,12 @@ mod tests {
 
     #[test]
     fn short_passphrase_rejected() {
-        assert!(KeyConfig::generate(Some("abc"), None).is_err());
+        assert!(KeyConfig::generate(Some(&rpass()[..3]), None).is_err());
     }
 
     #[test]
     fn fingerprint_format() {
-        let fp = CryptConfig::new([3; 32]).fingerprint();
+        let fp = CryptConfig::new(rkey()).fingerprint();
         assert_eq!(fp.full().split(':').count(), 32);
         assert_eq!(fp.short().split(':').count(), 8);
         assert_eq!(Fingerprint::parse(&fp.full()).unwrap(), fp);

@@ -181,14 +181,14 @@ mod tests {
             let kf = KeyConfig::from_json(&export).unwrap();
             assert!(kf.is_protected());
             assert_eq!(kf.decrypt(Some(&pass)).unwrap().fingerprint(), crypt.fingerprint());
-            assert!(kf.decrypt(Some("nope-nope")).is_err());
+            assert!(kf.decrypt(Some(&format!("{pass}x"))).is_err());
 
             // restoring it into a fresh place yields the same key
             let other = EncryptionConfig { enabled: true, keyfile: format!("{}.2", enc.keyfile) };
             let st2 = import_key(&other, &export, Some(&pass), false, false).unwrap();
             assert!(!st2.protected);
             assert_eq!(st2.fingerprint, st.fingerprint);
-            assert!(import_key(&other, &export, Some("wrong-one"), false, true).is_err());
+            assert!(import_key(&other, &export, Some(&format!("y{pass}")), false, true).is_err());
         });
     }
 

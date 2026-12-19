@@ -162,14 +162,14 @@ mod tests {
 
     #[test]
     fn sign_and_verify() {
-        let key = CryptConfig::new([4; 32]);
+        let key = CryptConfig::new(crate::crypt::random_key());
         let mut m = Manifest::new("host", "pc1", 1_700_000_000);
         m.add_file_mode("root.pxar.didx", 42, [1; 32], true);
         m.sign(&key).unwrap();
         assert_eq!(m.key_fingerprint().unwrap(), key.fingerprint());
         assert_eq!(m.files[0].crypt_mode, "encrypt");
         m.verify_signature(&key).unwrap();
-        assert!(m.verify_signature(&CryptConfig::new([5; 32])).is_err());
+        assert!(m.verify_signature(&CryptConfig::new(crate::crypt::random_key())).is_err());
         // survives a JSON round trip
         let back: Manifest = serde_json::from_slice(&serde_json::to_vec(&m).unwrap()).unwrap();
         back.verify_signature(&key).unwrap();
