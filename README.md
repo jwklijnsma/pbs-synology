@@ -10,8 +10,8 @@ This is the Synology version of [voltpods/Windows-Agent-for-PBS](https://github.
 - **Unix metadata.** The archives store owner, group, mode, mtime and symlinks. Synology junk is skipped: `@eaDir`, `#recycle`, `#snapshot`, `.DS_Store`, and similar.
 - **DSM integration.** A Package Center package with a web UI for admins: status, *Back up now*, server settings with *Test connection* and *Fetch fingerprint*, a folder picker, the schedule, snapshots and the log.
 - **Static binaries** for every Synology CPU family. No dependencies on the NAS.
-- **Client-side encryption** (AES-256-GCM, key file compatible with `proxmox-backup-client`). See the Encryption page in the docs.
-- **`pbs-backup`: the same engine for Linux, macOS, Windows and Android**, on every common CPU (amd64, arm64, armv7, 386, riscv64 and more). See the Other platforms page in the docs.
+- **Client-side encryption** (AES-256-GCM, key file compatible with `proxmox-backup-client`). See [Encryption](#encryption).
+- **`pbs-backup`: the same engine for Linux, macOS, Windows and Android**, on every common CPU. See [Other platforms](#other-platforms-pbs-backup).
 
 | CPU family | Package | Example models |
 |---|---|---|
@@ -99,6 +99,38 @@ Files are in `/var/packages/PBSAgent/var` on DSM 7 and `/var/packages/PBSAgent/e
 - `state.json`
 - `logs/agent.YYYY-MM-DD.log` (kept 14 days)
 
+## Encryption
+
+Backups can be encrypted on the NAS, so the PBS server only sees ciphertext. The format is the same as `proxmox-backup-client` (AES-256-GCM, keyed chunk digests, HMAC-signed manifest).
+
+- **DSM**: open the **Encryption** tab, press *Create key*, tick *Encrypt backups* and save.
+- **CLI**: `pbs-agent key create`, then enable it in the web UI. Also `key status|export|import|passwd`.
+- A passphrase is optional. For unattended runs keep it in `key.passphrase` (mode 0600) or in `PBS_ENCRYPTION_PASSWORD`.
+- **Back up the key file.** Without it the backups can not be restored.
+- Encrypted snapshots can not be browsed in the PBS web UI. Restore with `proxmox-backup-client restore ... --keyfile key.json`.
+- Turning encryption on, off or changing the key uploads everything once, because chunks are only reused from snapshots made with the same key.
+
+## Other platforms: pbs-backup
+
+`pbs-backup` is the same engine as a command line program for computers and other servers. Download it from the [releases](https://github.com/jwklijnsma/pbs-synology/releases):
+
+| OS | CPU |
+|---|---|
+| Linux | amd64, arm64, armv7, armv6, 386; riscv64, ppc64le, s390x, loong64 (experimental) |
+| macOS | arm64, amd64, universal |
+| Windows | amd64, arm64, 386 |
+| Android (Termux or `adb`, no app) | arm64, armv7, x86_64, x86 |
+
+```bash
+pbs-backup init --host pbs.example --datastore backup --auth-id 'backup@pbs!laptop' \
+    --source ~/Documents --schedule daily@02:00 --encrypt --pin-fingerprint
+pbs-backup test      # check the connection
+pbs-backup backup    # one backup now
+pbs-backup run       # stay running and follow the schedule
+```
+
+It makes backups only; restore with `proxmox-backup-client`. Scheduling per OS (systemd, launchd, Task Scheduler, Termux) is in the docs.
+
 ## Restore
 
 - **Single files and folders**: in the PBS web UI, go to *Datastore › Content › (snapshot) › File Restore*.
@@ -114,7 +146,7 @@ Files are in `/var/packages/PBSAgent/var` on DSM 7 and `/var/packages/PBSAgent/e
 - The web UI is only for DSM **administrators**. Each request carries the caller's DSM session and CSRF token. The daemon checks them with DSM's `authenticate.cgi` and the `administrators` group.
 - The token secret is stored outside `config.toml` in a 0600 file. It is never sent back to the browser.
 - Use a token that only has `DatastoreBackup`. Then a compromised NAS cannot delete its own backups.
-- There is no client-side encryption yet, the same as the Windows agent.
+- Backups can be encrypted before they leave the NAS: see [Encryption](#encryption).
 
 ## Building
 
