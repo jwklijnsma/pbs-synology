@@ -1,0 +1,23 @@
+[package]
+name = "pbs-backup"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Back up folders from macOS, Windows, Linux and Android to a Proxmox Backup Server, with client-side encryption"
+
+[[bin]]
+name = "pbs-backup"
+path = "src/main.rs"
+
+[dependencies]
+agent-common = { version = "0.1.0", path = "../crates/common" }
+anyhow = "1.0.105"
+backup-core = { version = "0.1.0", path = "../crates/backup-core" }
+chrono = "0.4.45"
+pbs-client = { version = "0.1.0", path = "../crates/pbs-client" }
+rpassword = "7.5.5"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "signal"] }
+tracing = "0.1.44"
+tracing-appender = "0.2.5"
+tracing-subscriber = { version = "0.3.23", features = ["chrono", "env-filter"] }

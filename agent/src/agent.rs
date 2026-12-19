@@ -76,6 +76,15 @@ impl Agent {
             agent_common::util_fs::parse_fingerprint(&config.server.fingerprint)?;
         }
         backup_core::exclude::Excluder::new(&config.backup)?;
+        if config.encryption.enabled {
+            let key = backup_core::keystore::status(&config.encryption);
+            if !key.exists {
+                bail!("Encryption cannot be turned on yet: create or import a key first.");
+            }
+            if !key.error.is_empty() {
+                bail!("The encryption key file is not usable: {}", key.error);
+            }
+        }
 
         config.save(&paths::config_path())?;
         inner.config = config;
@@ -119,6 +128,12 @@ impl Agent {
                 format!("{} on {host}", cfg.server.datastore)
             },
             history: inner.state.history.iter().take(20).cloned().collect(),
+            encryption: cfg.encryption.enabled,
+            key_fingerprint: if cfg.encryption.enabled {
+                backup_core::keystore::status(&cfg.encryption).fingerprint
+            } else {
+                String::new()
+            },
         }
     }
 
@@ -156,7 +171,11 @@ impl Agent {
             let record = match result {
                 Ok(Ok(outcome)) => {
                     let (o, msg) = if outcome.warnings.is_empty() {
-                        (Outcome::Success, format!("Backup completed{}", if outcome.used_snapshot { " (btrfs snapshot)" } else { "" }))
+                        (Outcome::Success, format!(
+                                "Backup completed{}{}",
+                                if outcome.used_snapshot { " (btrfs snapshot)" } else { "" },
+                                if outcome.encrypted { ", encrypted" } else { "" }
+                            ))
                     } else {
                         (
                             Outcome::Warning,

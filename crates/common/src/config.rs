@@ -19,6 +19,43 @@ pub struct Config {
     pub server: ServerConfig,
     pub backup: BackupConfig,
     pub schedule: Schedule,
+    pub encryption: EncryptionConfig,
+}
+
+/// Client-side encryption. With it on, every chunk is encrypted with AES-256-GCM
+/// before it leaves this machine; the server and anyone with access to its
+/// disks see only ciphertext. Backups can be read back only with the key.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct EncryptionConfig {
+    pub enabled: bool,
+    /// Key file in the Proxmox Backup key format. Empty = `encryption-key.json`
+    /// in the data directory. A passphrase-protected key needs the passphrase in
+    /// `PBS_ENCRYPTION_PASSWORD` or in `key.passphrase` next to the config.
+    pub keyfile: String,
+}
+
+/// What may be shown about the key. Never contains key material.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyStatus {
+    pub path: String,
+    pub exists: bool,
+    /// The key file is protected by a passphrase.
+    pub protected: bool,
+    /// A passphrase is available for unattended runs (env var or file).
+    pub passphrase_available: bool,
+    /// Short fingerprint as the PBS web UI shows it.
+    pub fingerprint: String,
+    pub created: String,
+    pub error: String,
+}
+
+impl EncryptionConfig {
+    pub fn keyfile_path(&self) -> std::path::PathBuf {
+        let k = self.keyfile.trim();
+        if k.is_empty() { crate::paths::keyfile_path() } else { std::path::PathBuf::from(k) }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -188,6 +225,17 @@ pub const DEFAULT_EXCLUDES: &[&str] = &[
     "**/$RECYCLE.BIN",
     "**/~$*",
     "**/*.tmp",
+    // Windows and macOS system files that can not or should not be backed up.
+    "**/$Recycle.Bin",
+    "**/System Volume Information",
+    "**/pagefile.sys",
+    "**/hiberfil.sys",
+    "**/swapfile.sys",
+    "**/.Trash",
+    "**/.Trashes",
+    "**/.fseventsd",
+    "**/.Spotlight-V100",
+    "**/.DocumentRevisions-V100",
 ];
 
 impl Config {
@@ -227,6 +275,12 @@ impl Config {
         }
         if self.backup.sources.is_empty() {
             bail!("no backup sources configured");
+        }
+        if self.encryption.enabled && !self.encryption.keyfile_path().is_file() {
+            bail!(
+                "encryption is on but there is no key at {} - create or import a key first",
+                self.encryption.keyfile_path().display()
+            );
         }
         let mut names = std::collections::HashSet::new();
         for src in &self.backup.sources {
@@ -277,6 +331,15 @@ mod tests {
         let c = Config::load(&path).unwrap();
         assert_eq!(c.server.datastore, "X");
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn encryption_defaults_off() {
+        let c: Config = toml::from_str("[server]\nhost = \"x\"\n").unwrap();
+        assert!(!c.encryption.enabled);
+        let c: Config = toml::from_str("[encryption]\nenabled = true\nkeyfile = \"/k.json\"\n").unwrap();
+        assert!(c.encryption.enabled);
+        assert_eq!(c.encryption.keyfile_path(), std::path::PathBuf::from("/k.json"));
     }
 
     #[test]

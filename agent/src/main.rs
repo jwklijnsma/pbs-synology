@@ -9,6 +9,7 @@
 //! pbs-agent fingerprint HOST [PORT]  show a server's certificate fingerprint
 //! pbs-agent set-secret SECRET      store the API token secret
 //! pbs-agent config                 print the config file path and contents
+//! pbs-agent key <status|create|export|import|passwd>   manage the encryption key
 //! pbs-agent shares                 list shared folders and whether they are readable
 //! pbs-agent cgi                    DSM web UI backend (used by api.cgi)
 //! ```
@@ -44,6 +45,7 @@ fn main() {
         "fingerprint" => console_fingerprint(&args[1..]),
         "set-secret" => set_secret(&args[1..]),
         "config" => show_config(),
+        "key" => load_config().and_then(|cfg| backup_core::keycli::run(&args[1..], &cfg.encryption)),
         "shares" => shares(),
         "cgi" => cgi::run(),
         "version" | "--version" | "-V" => {
@@ -77,6 +79,7 @@ fn print_help() {
          fingerprint HOST [PORT]  Show the server certificate fingerprint\n  \
          set-secret SECRET        Store the API token secret\n  \
          config                   Show the configuration file\n  \
+         key status|create|export|import|passwd   Manage the encryption key\n  \
          shares                   List shared folders and whether the agent can read them\n\n\
          Data directory: {}",
         agent_common::APP_NAME,

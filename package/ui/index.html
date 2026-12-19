@@ -18,6 +18,7 @@
     <a data-tab="server">Server</a>
     <a data-tab="backup">Folders</a>
     <a data-tab="schedule">Schedule</a>
+    <a data-tab="encryption">Encryption</a>
     <a data-tab="snapshots">Snapshots</a>
     <a data-tab="log">Log</a>
   </nav>
@@ -42,6 +43,7 @@
         </div>
         <div class="grid" id="st-grid">
           <span class="k">Server</span><span id="st-server">–</span>
+          <span class="k">Encryption</span><span id="st-enc">–</span>
           <span class="k">Schedule</span><span id="st-schedule">–</span>
           <span class="k">Next backup</span><span id="st-next">–</span>
           <span class="k">Last backup</span><span id="st-last">–</span>
@@ -84,7 +86,7 @@
     <!-- Folders -->
     <section id="tab-backup" class="tab">
       <h2>Folders to back up</h2>
-      <div class="help">Each folder becomes one <code>.pxar</code> archive in snapshot <code>host/<span id="b-id-preview"></span>/…</code>. Single files can be browsed and restored in the PBS web UI.</div>
+      <div class="help">Each folder becomes one <code>.pxar</code> archive in snapshot <code>host/<span id="b-id-preview"></span>/…</code>. <span id="restore-note-plain">Single files can be browsed and restored in the PBS web UI.</span><span id="restore-note-enc" class="hidden">Encrypted backups can not be browsed in the PBS web UI: restore with <code>proxmox-backup-client restore --keyfile</code>.</span></div>
       <div id="sources"></div>
       <div class="inline">
         <select id="share-pick"><option value="">Add a shared folder…</option></select>
@@ -120,6 +122,28 @@
       <div class="row-actions"><button class="primary save">Save</button></div>
     </section>
 
+    <!-- Encryption -->
+    <section id="tab-encryption" class="tab">
+      <h2>Encryption</h2>
+      <div class="help">With encryption on, every backup is encrypted on this NAS (AES-256-GCM) before it is sent. The backup server and anyone with access to its disks only see ciphertext. The key never leaves the NAS unless you download it. The format is the one of <code>proxmox-backup-client</code>, so you can restore with that tool and the key file.</div>
+      <div id="enc-status" class="card"></div>
+      <div class="field check"><label><input type="checkbox" id="e-enabled"> Encrypt backups before upload</label>
+        <div class="help">Turn on only after you created or imported a key <b>and downloaded a copy of it</b>. Backups made with encryption can not be read without the key. The next backup uploads everything again, because old unencrypted backups can not be reused.</div></div>
+      <div class="row-actions"><button class="primary save">Save</button></div>
+
+      <h3>Key</h3>
+      <div class="row-actions">
+        <button id="btn-key-create">Create new key</button>
+      </div>
+      <div class="field"><label for="e-export-pw">Download a copy of the key</label>
+        <div class="inline"><input id="e-export-pw" type="password" autocomplete="new-password" placeholder="passphrase for the downloaded file (min. 5 characters)"><button id="btn-key-export">Download key file</button></div>
+        <div class="help">The downloaded file is protected with this passphrase. Store the file and the passphrase in your password manager, not only on this NAS.</div></div>
+      <div class="field"><label for="e-import-file">Use an existing key</label>
+        <div class="inline"><input id="e-import-file" type="file" accept=".json,application/json"><input id="e-import-pw" type="password" autocomplete="new-password" placeholder="passphrase of that file (if any)"><button id="btn-key-import">Import</button></div>
+        <div class="help">For example the key of an earlier setup, to read or continue its backups. The key is stored on the NAS without passphrase (file mode 0600), so scheduled backups can run unattended.</div></div>
+      <div id="enc-warn" class="warnbox hidden"></div>
+    </section>
+
     <!-- Snapshots -->
     <section id="tab-snapshots" class="tab">
       <h2>Snapshots on the server</h2>
@@ -128,7 +152,7 @@
         <thead><tr><th>Time</th><th>Size</th><th>Protected</th><th>Comment</th></tr></thead>
         <tbody id="snaps"><tr><td colspan="4" class="muted">Press Refresh to load.</td></tr></tbody>
       </table>
-      <div class="help">Restore single files from the PBS web UI (Datastore › Content › File Restore) or whole archives with <code>proxmox-backup-client restore</code>.</div>
+      <div class="help">Restore single files from the PBS web UI (Datastore › Content › File Restore) or whole archives with <code>proxmox-backup-client restore</code>. Encrypted snapshots need <code>proxmox-backup-client restore --keyfile key.json</code>.</div>
     </section>
 
     <!-- Log -->

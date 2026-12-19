@@ -154,6 +154,13 @@ jobs:
             echo "armv7 = DS1515 and other Annapurna Alpine / Armada models, x86_64 = DS1515+ and other Intel/AMD,"
             echo "i686 = DS214play/DS415play, armv8 = Realtek models. The .spk files are added by the build a few minutes after the release."
             echo
+            echo
+            echo "### Standalone client (\`pbs-backup\`)"
+            echo
+            echo "Not on a Synology? \`pbs-backup-*\` runs on Linux (amd64, arm64, armv7, armv6, 386, riscv64, ppc64le, s390x, loong64),"
+            echo "macOS (universal, arm64, amd64), Windows (amd64, arm64, 386) and Android (arm64, armv7, x86_64, x86, via Termux or adb)."
+            echo "See $site/client/. Same client-side encryption as the Synology package."
+            echo
             echo "Docs: $site/"
             echo
             cat generated.md

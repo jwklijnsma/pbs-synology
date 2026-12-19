@@ -9,12 +9,10 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::{Read, Write};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use pxar::encoder::sync::{Encoder, StandardWriter};
@@ -26,6 +24,70 @@ use agent_common::state::Progress;
 
 use crate::catalog::CatalogWriter;
 use crate::exclude::Excluder;
+
+/// The few places where unix and other systems differ (Windows, Android is unix).
+mod plat {
+    use std::ffi::OsStr;
+    use std::time::Duration;
+
+    #[cfg(unix)]
+    pub fn name_bytes(name: &OsStr) -> &[u8] {
+        std::os::unix::ffi::OsStrExt::as_bytes(name)
+    }
+    #[cfg(not(unix))]
+    pub fn name_bytes(name: &OsStr) -> &[u8] {
+        name.as_encoded_bytes()
+    }
+
+    #[cfg(unix)]
+    pub fn mtime_secs(md: &std::fs::Metadata) -> i64 {
+        std::os::unix::fs::MetadataExt::mtime(md)
+    }
+    #[cfg(not(unix))]
+    pub fn mtime_secs(md: &std::fs::Metadata) -> i64 {
+        mtime(md).as_secs() as i64
+    }
+
+    #[cfg(unix)]
+    pub fn mtime(md: &std::fs::Metadata) -> Duration {
+        use std::os::unix::fs::MetadataExt;
+        Duration::new(md.mtime().max(0) as u64, md.mtime_nsec().clamp(0, 999_999_999) as u32)
+    }
+    #[cfg(not(unix))]
+    pub fn mtime(md: &std::fs::Metadata) -> Duration {
+        md.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).unwrap_or_default()
+    }
+
+    /// Permission bits (`0o7777`); without unix modes a read-only flag decides.
+    #[cfg(unix)]
+    pub fn perm_bits(md: &std::fs::Metadata, _default: u64) -> u64 {
+        std::os::unix::fs::MetadataExt::mode(md) as u64 & 0o7777
+    }
+    #[cfg(not(unix))]
+    pub fn perm_bits(md: &std::fs::Metadata, default: u64) -> u64 {
+        if md.permissions().readonly() { default & !0o222 } else { default }
+    }
+
+    #[cfg(unix)]
+    pub fn owner(md: &std::fs::Metadata) -> Option<(u32, u32)> {
+        use std::os::unix::fs::MetadataExt;
+        Some((md.uid(), md.gid()))
+    }
+    #[cfg(not(unix))]
+    pub fn owner(_md: &std::fs::Metadata) -> Option<(u32, u32)> {
+        None
+    }
+
+    /// Device id, to stay on one file system. Not available everywhere: 0.
+    #[cfg(unix)]
+    pub fn dev(md: &std::fs::Metadata) -> u64 {
+        std::os::unix::fs::MetadataExt::dev(md)
+    }
+    #[cfg(not(unix))]
+    pub fn dev(_md: &std::fs::Metadata) -> u64 {
+        0
+    }
+}
 
 const READ_BUF: usize = 1024 * 1024;
 const MAX_WARNINGS: usize = 200;
@@ -116,20 +178,16 @@ impl<'a> WalkContext<'a> {
     }
 }
 
-fn mtime_of(md: &std::fs::Metadata) -> Duration {
-    let secs = md.mtime().max(0) as u64;
-    let nsec = md.mtime_nsec().clamp(0, 999_999_999) as u32;
-    Duration::new(secs, nsec)
-}
-
 fn build_metadata(kind: u64, md: Option<&std::fs::Metadata>, opts: &EncodeOptions) -> Metadata {
     let default_perm = if kind == mode::IFDIR { 0o755 } else if kind == mode::IFLNK { 0o777 } else { 0o644 };
     match md {
         Some(md) => {
-            let perm = if opts.preserve_owner { (md.mode() as u64) & 0o7777 } else { default_perm };
-            let mut b = MetadataBuilder::new(kind | perm).mtime_unix(mtime_of(md));
+            let perm = if opts.preserve_owner { plat::perm_bits(md, default_perm) } else { default_perm };
+            let mut b = MetadataBuilder::new(kind | perm).mtime_unix(plat::mtime(md));
             if opts.preserve_owner {
-                b = b.owner(md.uid(), md.gid());
+                if let Some((uid, gid)) = plat::owner(md) {
+                    b = b.owner(uid, gid);
+                }
             }
             b.build()
         }
@@ -142,7 +200,7 @@ fn build_metadata(kind: u64, md: Option<&std::fs::Metadata>, opts: &EncodeOption
 /// Catalog entries are written below the current catalog directory.
 pub fn encode_archive<W: Write>(out: W, real_root: &Path, logical_root: &str, ctx: &mut WalkContext) -> Result<()> {
     let root_md = std::fs::metadata(real_root).ok();
-    ctx.root_dev = root_md.as_ref().map(|m| m.dev()).unwrap_or(0);
+    ctx.root_dev = root_md.as_ref().map(plat::dev).unwrap_or(0);
     let entries = read_dir_sorted(real_root).with_context(|| format!("unable to read {logical_root}"))?;
 
     let opts = ctx.options;
@@ -171,7 +229,7 @@ fn read_dir_sorted(dir: &Path) -> std::io::Result<Vec<DirEntryInfo>> {
         }
     }
     // Deterministic order keeps archives similar between runs (better dedup).
-    out.sort_by(|a, b| a.name.as_bytes().cmp(b.name.as_bytes()));
+    out.sort_by(|a, b| plat::name_bytes(&a.name).cmp(plat::name_bytes(&b.name)));
     Ok(out)
 }
 
@@ -207,13 +265,13 @@ fn encode_entries<T: pxar::encoder::SeqWrite>(
             match std::fs::read_link(&real) {
                 Ok(target) => {
                     encoder.add_symlink(&build_metadata(mode::IFLNK, Some(&md), &opts), &name, &target)?;
-                    ctx.catalog.add_symlink(name.as_bytes());
+                    ctx.catalog.add_symlink(plat::name_bytes(&name));
                     ctx.stats.symlinks += 1;
                 }
                 Err(err) => ctx.warn(format!("unable to read symlink {logical}: {err}")),
             }
         } else if ft.is_dir() {
-            if md.dev() != ctx.root_dev {
+            if plat::dev(&md) != ctx.root_dev {
                 debug!("not crossing file system boundary at {logical}");
                 ctx.stats.skipped += 1;
                 continue;
@@ -226,7 +284,7 @@ fn encode_entries<T: pxar::encoder::SeqWrite>(
                 }
             };
             encoder.create_directory(&name, &build_metadata(mode::IFDIR, Some(&md), &opts))?;
-            ctx.catalog.start_directory(name.as_bytes());
+            ctx.catalog.start_directory(plat::name_bytes(&name));
             ctx.stats.dirs += 1;
             encode_entries(encoder, &real, &logical, children, ctx)?;
             encoder.finish()?;
@@ -296,7 +354,7 @@ fn encode_file<T: pxar::encoder::SeqWrite>(
     }
     drop(out);
 
-    ctx.catalog.add_file(name.as_bytes(), size, md.mtime());
+    ctx.catalog.add_file(plat::name_bytes(name), size, plat::mtime_secs(md));
     ctx.stats.files += 1;
     Ok(())
 }
@@ -304,7 +362,7 @@ fn encode_file<T: pxar::encoder::SeqWrite>(
 /// Encoder output type used by the job (pxar over a chunking writer).
 pub type ArchiveWriter<'a, W> = StandardWriter<&'a mut W>;
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use agent_common::config::BackupConfig;

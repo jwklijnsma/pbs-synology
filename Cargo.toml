@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/common", "crates/pbs-client", "crates/backup-core", "agent"]
+members = ["crates/common", "crates/pbs-client", "crates/backup-core", "agent", "client"]
 
 [workspace.package]
 version = "0.1.0"

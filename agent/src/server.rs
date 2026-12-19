@@ -102,7 +102,15 @@ async fn handle(stream: UnixStream, agent: Arc<Agent>, auth: Arc<AuthCache>) -> 
 }
 
 fn is_mutating(r: &Request) -> bool {
-    matches!(r, Request::RunNow | Request::Cancel | Request::SetConfig { .. })
+    matches!(
+        r,
+        Request::RunNow
+            | Request::Cancel
+            | Request::SetConfig { .. }
+            | Request::CreateKey { .. }
+            | Request::ImportKey { .. }
+            | Request::ExportKey { .. }
+    )
 }
 
 fn request_name(r: &Request) -> &'static str {
@@ -110,6 +118,9 @@ fn request_name(r: &Request) -> &'static str {
         Request::RunNow => "backup started",
         Request::Cancel => "backup cancelled",
         Request::SetConfig { .. } => "configuration changed",
+        Request::CreateKey { .. } => "encryption key created",
+        Request::ImportKey { .. } => "encryption key imported",
+        Request::ExportKey { .. } => "encryption key exported",
         _ => "request",
     }
 }
@@ -152,7 +163,36 @@ async fn dispatch(req: Request, agent: &Arc<Agent>) -> Response {
             }
         }
         Request::ListSnapshots => list_snapshots(agent).await,
+        Request::GetEncryption => encryption_status(agent),
+        Request::CreateKey { replace } => {
+            let enc = agent.config().encryption;
+            match backup_core::keystore::create_key(&enc, None, false, replace) {
+                Ok(_) => encryption_status(agent),
+                Err(err) => Response::Error { message: format!("{err:#}") },
+            }
+        }
+        Request::ImportKey { key_json, passphrase, replace } => {
+            let enc = agent.config().encryption;
+            let pw = passphrase.filter(|p| !p.is_empty());
+            match backup_core::keystore::import_key(&enc, &key_json, pw.as_deref(), false, replace) {
+                Ok(_) => encryption_status(agent),
+                Err(err) => Response::Error { message: format!("{err:#}") },
+            }
+        }
+        Request::ExportKey { passphrase } => {
+            let enc = agent.config().encryption;
+            let pw = passphrase.filter(|p| !p.is_empty());
+            match backup_core::keystore::export_key(&enc, pw.as_deref()) {
+                Ok(key_json) => Response::KeyFile { key_json, key: backup_core::keystore::status(&enc) },
+                Err(err) => Response::Error { message: format!("{err:#}") },
+            }
+        }
     }
+}
+
+fn encryption_status(agent: &Agent) -> Response {
+    let enc = agent.config().encryption;
+    Response::Encryption { enabled: enc.enabled, key: backup_core::keystore::status(&enc) }
 }
 
 async fn list_snapshots(agent: &Agent) -> Response {

@@ -14,7 +14,7 @@ use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Config, ServerConfig};
+use crate::config::{Config, KeyStatus, ServerConfig};
 use crate::state::{Progress, RunRecord};
 
 /// Upper bound for one message in either direction.
@@ -70,6 +70,25 @@ pub enum Request {
     },
     ListShares,
     ListSnapshots,
+    GetEncryption,
+    /// Create a new random key (stored without passphrase, mode 0600).
+    CreateKey {
+        #[serde(default)]
+        replace: bool,
+    },
+    /// Install a key file made elsewhere (`proxmox-backup-client key create` works too).
+    ImportKey {
+        key_json: String,
+        #[serde(default)]
+        passphrase: Option<String>,
+        #[serde(default)]
+        replace: bool,
+    },
+    /// The key file for download, protected with `passphrase`.
+    ExportKey {
+        #[serde(default)]
+        passphrase: Option<String>,
+    },
 }
 
 fn default_log_lines() -> usize {
@@ -90,6 +109,8 @@ pub enum Response {
     Fingerprint { fingerprint: String, subject: String },
     Shares { shares: Vec<ShareInfo> },
     Snapshots { snapshots: Vec<SnapshotEntry> },
+    Encryption { enabled: bool, key: KeyStatus },
+    KeyFile { key_json: String, key: KeyStatus },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -113,6 +134,10 @@ pub struct Status {
     /// `datastore on host[:port]`, empty when not configured.
     pub server: String,
     pub history: Vec<RunRecord>,
+    /// Backups are encrypted on the NAS before upload.
+    pub encryption: bool,
+    /// Short fingerprint of the key in use.
+    pub key_fingerprint: String,
 }
 
 /// One shared folder (`/volumeN/<share>`).

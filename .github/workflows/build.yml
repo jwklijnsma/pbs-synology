@@ -105,10 +105,185 @@ jobs:
           name: spk-${{ matrix.arch }}
           path: dist/*
 
+  # ---- pbs-backup: standalone client for Linux, macOS, Windows and Android ----
+  # Built on GitHub-hosted runners on every push / PR (so a broken port is caught
+  # before merge); attached to the release when called with a tag.
+  client-linux:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-amd64,       target: x86_64-unknown-linux-musl }
+          - { name: linux-arm64,       target: aarch64-unknown-linux-musl }
+          - { name: linux-armv7,       target: armv7-unknown-linux-musleabihf }
+          - { name: linux-armv6,       target: arm-unknown-linux-musleabihf }
+          - { name: linux-386,         target: i686-unknown-linux-musl }
+          - { name: linux-riscv64,     target: riscv64gc-unknown-linux-gnu, experimental: true }
+          - { name: linux-ppc64le,     target: powerpc64le-unknown-linux-gnu, experimental: true }
+          - { name: linux-s390x,       target: s390x-unknown-linux-gnu, experimental: true }
+          - { name: linux-loong64,     target: loongarch64-unknown-linux-gnu, experimental: true }
+    continue-on-error: ${{ matrix.experimental == true }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: client-${{ matrix.target }}
+      - name: install zig + cargo-zigbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig-venv"
+          "$RUNNER_TEMP/zig-venv/bin/pip" install ziglang cargo-zigbuild
+          echo "$RUNNER_TEMP/zig-venv/bin" >> "$GITHUB_PATH"
+      - name: build
+        run: cargo zigbuild --release --locked --target ${{ matrix.target }} -p pbs-backup
+      - name: package
+        run: |
+          VERSION=${TAG:-dev}; VERSION=${VERSION#v}
+          D=pbs-backup-$VERSION-${{ matrix.name }}
+          mkdir -p "$D" dist
+          cp "target/${{ matrix.target }}/release/pbs-backup" "$D/"
+          cp README.md LICENSE* "$D/" 2>/dev/null || true
+          tar czf "dist/$D.tar.gz" "$D"
+        env:
+          TAG: ${{ inputs.tag }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-${{ matrix.name }}
+          path: dist/*
+
+  client-windows:
+    needs: test
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-amd64, target: x86_64-pc-windows-msvc }
+          - { name: windows-arm64, target: aarch64-pc-windows-msvc }
+          - { name: windows-386,   target: i686-pc-windows-msvc }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: client-${{ matrix.target }}
+      - name: test (native target only)
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        run: cargo test --locked -p pbs-backup -p pbs-client -p agent-common -p backup-core
+      - name: build
+        run: cargo build --release --locked --target ${{ matrix.target }} -p pbs-backup
+      - name: package
+        shell: pwsh
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          $v = if ($env:TAG) { $env:TAG.TrimStart('v') } else { 'dev' }
+          $d = "pbs-backup-$v-${{ matrix.name }}"
+          New-Item -ItemType Directory -Force $d, dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/pbs-backup.exe" $d
+          Copy-Item README.md $d -ErrorAction SilentlyContinue
+          Compress-Archive -Path $d -DestinationPath "dist/$d.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-${{ matrix.name }}
+          path: dist/*
+
+  client-macos:
+    needs: test
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: client-macos
+      - name: test
+        run: cargo test --locked -p pbs-backup -p pbs-client -p agent-common -p backup-core
+      - name: build both architectures
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin -p pbs-backup
+          cargo build --release --locked --target x86_64-apple-darwin -p pbs-backup
+      - name: package (arm64, amd64 and a universal binary)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          VERSION=${TAG:-dev}; VERSION=${VERSION#v}
+          mkdir -p dist
+          mkdir -p universal
+          lipo -create -output universal/pbs-backup \
+            target/aarch64-apple-darwin/release/pbs-backup \
+            target/x86_64-apple-darwin/release/pbs-backup
+          pack() { D=pbs-backup-$VERSION-$1; mkdir -p "$D"; cp "$2" "$D/pbs-backup"; cp README.md "$D/" || true; tar czf "dist/$D.tar.gz" "$D"; }
+          pack macos-universal universal/pbs-backup
+          pack macos-arm64 target/aarch64-apple-darwin/release/pbs-backup
+          pack macos-amd64 target/x86_64-apple-darwin/release/pbs-backup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-macos
+          path: dist/*
+
+  client-android:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: android-arm64,  target: aarch64-linux-android,  abi: arm64-v8a }
+          - { name: android-armv7,  target: armv7-linux-androideabi, abi: armeabi-v7a }
+          - { name: android-x86_64, target: x86_64-linux-android,   abi: x86_64 }
+          - { name: android-x86,    target: i686-linux-android,     abi: x86 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: client-${{ matrix.target }}
+      - name: install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: build (NDK preinstalled on the runner image)
+        run: cargo ndk --target ${{ matrix.abi }} --platform 24 build --release --locked -p pbs-backup
+      - name: package
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          VERSION=${TAG:-dev}; VERSION=${VERSION#v}
+          D=pbs-backup-$VERSION-${{ matrix.name }}
+          mkdir -p "$D" dist
+          cp "target/${{ matrix.target }}/release/pbs-backup" "$D/"
+          cp README.md "$D/" || true
+          tar czf "dist/$D.tar.gz" "$D"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: client-${{ matrix.name }}
+          path: dist/*
+
   publish:
-    # only when called by release.yml for a new tag
-    if: inputs.tag != ''
-    needs: build
+    # only when called by release.yml for a new tag; the experimental CPU families may fail without blocking
+    needs: [build, client-linux, client-windows, client-macos, client-android]
+    if: ${{ !cancelled() && inputs.tag != '' && needs.build.result == 'success' && needs.client-windows.result == 'success' && needs.client-macos.result == 'success' && needs.client-android.result == 'success' }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
     timeout-minutes: 120
     permissions:

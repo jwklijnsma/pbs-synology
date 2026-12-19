@@ -6,13 +6,18 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+aes-gcm = "0.11.1"
 agent-common = { version = "0.1.0", path = "../common" }
 anyhow = "1.0.105"
+base64 = "0.23.1"
 bytes = "1.12.2"
+chrono = "0.4.46"
 crc32fast = "1.5.6"
 form_urlencoded = "1.2.3"
+getrandom = "0.4.4"
 h2 = "0.4.21"
 hex = { version = "0.4.3", features = ["serde"] }
+hmac = "0.13.0"
 http = "1.5.0"
 http-body-util = "0.1.5"
 hyper = { version = "1.13.0", features = ["client", "http1"] }
@@ -20,10 +25,12 @@ hyper-util = { version = "0.1.21", features = ["tokio"] }
 percent-encoding = "2.3.2"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8.5"
+scrypt = "0.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.2"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
 tracing = "0.1.44"
+webpki-roots = "1.0.12"
 zstd = "0.14.5"
