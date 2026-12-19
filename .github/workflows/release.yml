@@ -155,6 +155,11 @@ jobs:
             echo "i686 = DS214play/DS415play, armv8 = Realtek models. The .spk files are added by the build a few minutes after the release."
             echo
             echo
+            echo "### Encryption"
+            echo
+            echo "Backups can now be encrypted on the NAS or computer before upload (AES-256-GCM, compatible with \`proxmox-backup-client --keyfile\`)."
+            echo "Create a key in the new **Encryption** tab, and keep a copy of the key file: without it the backups can not be restored. See $site/encryption/."
+            echo
             echo "### Standalone client (\`pbs-backup\`)"
             echo
             echo "Not on a Synology? \`pbs-backup-*\` runs on Linux (amd64, arm64, armv7, armv6, 386, riscv64, ppc64le, s390x, loong64),"
