@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn keyfile_with_passphrase() {
         let pass = rpass();
-        let (kf, crypt) = KeyConfig::generate(Some(&pass), Some("hint".into())).unwrap();
+        let (kf, crypt) = KeyConfig::generate(Some(&pass), None).unwrap();
         assert!(kf.is_protected());
         let json = kf.to_json().unwrap();
         assert!(json.contains("\"Scrypt\""));
