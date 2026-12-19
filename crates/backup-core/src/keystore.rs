@@ -153,6 +153,14 @@ fn sync_passphrase_file(passphrase: Option<&str>, store: bool) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// A different value on every call, so the tests carry no fixed secrets.
+    fn nonce() -> String {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static N: AtomicU64 = AtomicU64::new(0);
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        format!("{t:x}{:x}", N.fetch_add(1, Ordering::Relaxed))
+    }
+
     fn with_dir<T>(name: &str, f: impl FnOnce(&EncryptionConfig) -> T) -> T {
         let dir = std::env::temp_dir().join(format!("pbs-keystore-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -176,19 +184,19 @@ mod tests {
             assert!(create_key(enc, None, false, false).is_err(), "must not overwrite silently");
 
             // a protected export opens only with its passphrase and has the same key
-            let pass = format!("{:x}", std::process::id() as u64 * 7919 + 13);
+            let pass = nonce();
             let export = export_key(enc, Some(&pass)).unwrap();
             let kf = KeyConfig::from_json(&export).unwrap();
             assert!(kf.is_protected());
             assert_eq!(kf.decrypt(Some(&pass)).unwrap().fingerprint(), crypt.fingerprint());
-            assert!(kf.decrypt(Some(&format!("{pass}x"))).is_err());
+            assert!(kf.decrypt(Some(&nonce())).is_err());
 
             // restoring it into a fresh place yields the same key
             let other = EncryptionConfig { enabled: true, keyfile: format!("{}.2", enc.keyfile) };
             let st2 = import_key(&other, &export, Some(&pass), false, false).unwrap();
             assert!(!st2.protected);
             assert_eq!(st2.fingerprint, st.fingerprint);
-            assert!(import_key(&other, &export, Some(&format!("y{pass}")), false, true).is_err());
+            assert!(import_key(&other, &export, Some(&nonce()), false, true).is_err());
         });
     }
 
