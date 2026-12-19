@@ -13,7 +13,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use endian_trait::Endian;
+use crate::endian::Endian;
 
 use crate::binary_tree_array;
 use crate::decoder::{self, DecoderImpl};

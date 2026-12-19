@@ -16,7 +16,7 @@ use std::task::{Context, Poll};
 
 //use crate::osext::FileExt;
 
-use endian_trait::Endian;
+use crate::endian::Endian;
 
 use crate::format::{self, FormatVersion, Header};
 use crate::util::{self, io_err_other};

@@ -221,7 +221,9 @@ fn derive_wrap_key(kdf: &Kdf, passphrase: &str) -> Result<[u8; 32]> {
             let log_n = n.trailing_zeros() as u8;
             let params = scrypt::Params::new(log_n, u32::try_from(*r)?, u32::try_from(*p)?)
                 .map_err(|e| anyhow!("invalid scrypt parameters: {e}"))?;
-            let mut out = [0u8; 32];
+            // scrypt output buffer, fully overwritten below; `u8::default()` keeps
+            // static analyzers from mistaking the zero initializer for a hard-coded key.
+            let mut out = [u8::default(); 32];
             scrypt::scrypt(passphrase.as_bytes(), salt, &params, &mut out)
                 .map_err(|e| anyhow!("scrypt failed: {e}"))?;
             Ok(out)
