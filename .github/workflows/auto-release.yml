@@ -1,7 +1,7 @@
 name: auto-release
 
 # Starts the release workflow on its own:
-#   - right after one of your PRs is merged into main (not bot PRs);
+#   - right after one of your PRs is merged into main (push to main; not bot PRs);
 #   - every Monday, for whatever was merged since the last release (bot updates).
 # It does nothing when main has no commits since the last tag.
 #
@@ -11,10 +11,11 @@ name: auto-release
 # out with the next one). Minor/major by hand: Actions -> release -> Run workflow.
 
 on:
-  # pull_request_target, so PRs from forks also get a token that can start the
-  # release. Safe here: it checks out main, never the PR's code.
-  pull_request_target:
-    types: [closed]
+  # A push to main = a merged PR. (pull_request_target is restricted by GitHub's
+  # default policy on public repos and the run died at startup.) Merges made with
+  # GITHUB_TOKEN, like the dependency automerge, don't start workflows, so bot
+  # updates only go out with the weekly run below.
+  push:
     branches: [main]
   schedule:
     - cron: "23 5 * * 1"   # Mondays 05:23 UTC
@@ -25,13 +26,7 @@ permissions:
 
 jobs:
   release:
-    if: >-
-      github.event_name != 'pull_request_target'
-      || (github.event.pull_request.merged
-          && !endsWith(github.event.pull_request.user.login, '[bot]')
-          && !startsWith(github.event.pull_request.head.ref, 'renovate/')
-          && !contains(github.event.pull_request.labels.*.name, 'no-release'))
-    runs-on: ubuntu-latest   # API calls only; the pull_request_target run failed at startup with the self-hosted expression
+    runs-on: ubuntu-latest   # API calls only
     timeout-minutes: 120
     permissions:
       contents: read
@@ -46,7 +41,18 @@ jobs:
           ref: main
           fetch-depth: 0
 
+      - name: Skip bot PRs and PRs labelled no-release
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          prs=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null)]')
+          if jq -e 'any(.[]; (.user.login | endswith("[bot]")) or (.head.ref | startswith("renovate/")) or any(.labels[]?; .name == "no-release"))' <<< "$prs" >/dev/null; then
+            echo "Bot PR or no-release label: left for the weekly release." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "SKIP=true" >> "$GITHUB_ENV"
+          fi
+
       - name: Pick the bump and start the release
+        if: env.SKIP != 'true'
         run: |
           set -euo pipefail
           last=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null || true)
