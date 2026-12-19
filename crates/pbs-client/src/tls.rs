@@ -20,7 +20,8 @@ fn provider() -> Arc<CryptoProvider> {
 pub enum TrustMode {
     /// Accept exactly the certificate with this SHA-256 fingerprint.
     Pinned([u8; 32]),
-    /// Use the Windows certificate store (for properly signed certificates).
+    /// Use the system certificate store (for properly signed certificates), or the
+    /// bundled Mozilla roots when the system has none.
     System,
     /// Accept anything, recording the leaf certificate (fingerprint discovery only).
     Capture(Arc<Mutex<Option<Vec<u8>>>>),
@@ -140,6 +141,11 @@ pub fn client_config(mode: &TrustMode) -> Result<Arc<ClientConfig>> {
             let native = rustls_native_certs::load_native_certs();
             for cert in native.certs {
                 let _ = roots.add(cert);
+            }
+            if roots.is_empty() {
+                // Android (and minimal containers) have no usable system store:
+                // fall back to the bundled Mozilla roots.
+                roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
             }
             builder.with_root_certificates(roots).with_no_client_auth()
         }

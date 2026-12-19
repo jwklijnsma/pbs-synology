@@ -11,6 +11,7 @@ let synoToken = '';
 let statusTimer = null;
 let logTimer = null;
 let lastStatus = null;
+let encStatus = null;    // last key status from the daemon
 
 function esc(v) {
   return String(v === undefined || v === null ? '' : v)
@@ -103,6 +104,7 @@ function showTab(name) {
   if (name === 'log') { loadLog(); logTimer = setInterval(() => { if ($('log-auto').checked) loadLog(); }, 5000); }
   if (name === 'snapshots' && $('snaps').dataset.loaded !== '1') loadSnapshots();
   if (name === 'overview') refreshStatus();
+  if (name === 'encryption') loadEncryption();
 }
 
 /* ---------- Status ---------- */
@@ -144,6 +146,9 @@ function renderStatus(s) {
   $('setup-hint').classList.toggle('hidden', hints.length === 0);
 
   $('st-server').textContent = s.server || '–';
+  $('st-enc').textContent = s.encryption ? 'On (key ' + (s.key_fingerprint || '?') + ')' : 'Off';
+  $('restore-note-plain').classList.toggle('hidden', !!s.encryption);
+  $('restore-note-enc').classList.toggle('hidden', !s.encryption);
   $('st-schedule').textContent = s.schedule || '–';
   $('st-next').textContent = s.next_run ? fmtTime(s.next_run) : '–';
   $('st-last').innerHTML = last
@@ -200,6 +205,7 @@ function fillForms() {
   $('b-defex').checked = b.default_excludes; $('b-snap').checked = b.use_snapshot;
   $('b-owner').checked = b.preserve_owner; $('b-links').checked = b.symlinks;
   $('b-conc').value = b.upload_concurrency;
+  $('e-enabled').checked = !!(cfg.encryption && cfg.encryption.enabled);
   renderSources(b.sources || []);
   updateIdPreview();
 
@@ -232,6 +238,7 @@ function collectForms() {
   c.backup.preserve_owner = $('b-owner').checked;
   c.backup.symlinks = $('b-links').checked;
   c.backup.upload_concurrency = Math.min(32, Math.max(1, parseInt($('b-conc').value, 10) || 8));
+  c.encryption = Object.assign({ keyfile: '' }, c.encryption || {}, { enabled: $('e-enabled').checked });
   c.schedule.enabled = $('c-enabled').checked;
   c.schedule.kind = $('c-kind').value;
   c.schedule.time = $('c-time').value || '02:00';
@@ -337,6 +344,73 @@ function updateScheduleFields() {
   $('c-int-f').classList.toggle('hidden', k !== 'interval');
 }
 
+/* ---------- Encryption ---------- */
+
+function renderEncryption(r) {
+  encStatus = r.key;
+  const k = r.key;
+  const box = $('enc-status');
+  if (!k.exists) {
+    box.innerHTML = '<b>No encryption key yet.</b><div class="help">Create a new key or import an existing one below.</div>';
+  } else if (k.error) {
+    box.innerHTML = '<b>The key file can not be used.</b><div class="help">' + esc(k.error) + '</div>';
+  } else {
+    box.innerHTML = '<div class="grid"><span class="k">Key</span><span><code>' + esc(k.fingerprint || '?') + '</code></span>' +
+      '<span class="k">Created</span><span>' + esc(fmtTime(k.created)) + '</span>' +
+      '<span class="k">Status</span><span>' + (r.enabled ? 'Backups are encrypted' : 'Not used yet (encryption is off)') + '</span></div>';
+  }
+  $('btn-key-export').disabled = !k.exists || !!k.error;
+  const w = $('enc-warn');
+  w.innerHTML = 'If you lose this key (and every copy of it), encrypted backups can <b>never</b> be restored. Nobody can recover them, not even Synology or Proxmox.';
+  w.classList.toggle('hidden', !k.exists);
+}
+
+async function loadEncryption() {
+  try { renderEncryption(await api({ cmd: 'get_encryption' })); } catch (e) { toast(e.message); }
+}
+
+async function createKey() {
+  const replace = !!(encStatus && encStatus.exists);
+  if (replace && !confirm('A key already exists. A new key can NOT open backups made with the old key.\n\nDownload a copy of the old key first. Replace it?')) return;
+  if (!replace && !confirm('Create a new encryption key?\n\nAfterwards download a copy of it and keep it safe.')) return;
+  try {
+    renderEncryption(await api({ cmd: 'create_key', replace: replace }));
+    toast('Key created. Download a copy of it now.', true);
+  } catch (e) { toast(e.message); }
+}
+
+async function exportKey() {
+  const pw = $('e-export-pw').value;
+  if (pw.length < 5) { toast('Enter a passphrase of at least 5 characters to protect the downloaded file.'); return; }
+  try {
+    const r = await api({ cmd: 'export_key', passphrase: pw });
+    const blob = new Blob([r.key_json], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'pbs-encryption-key-' + String(r.key.fingerprint || 'key').replace(/:/g, '') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    $('e-export-pw').value = '';
+    toast('Key file downloaded', true);
+  } catch (e) { toast(e.message); }
+}
+
+async function importKey() {
+  const f = $('e-import-file').files[0];
+  if (!f) { toast('Choose a key file first.'); return; }
+  const replace = !!(encStatus && encStatus.exists);
+  if (replace && !confirm('A key already exists on this NAS. Replace it with the imported key?')) return;
+  try {
+    const text = await f.text();
+    renderEncryption(await api({ cmd: 'import_key', key_json: text, passphrase: $('e-import-pw').value || null, replace: replace }));
+    $('e-import-pw').value = '';
+    $('e-import-file').value = '';
+    toast('Key imported', true);
+  } catch (e) { toast(e.message); }
+}
+
 /* ---------- Server actions ---------- */
 
 async function testConnection() {
@@ -426,6 +500,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   $('btn-run').addEventListener('click', runNow);
   $('btn-cancel').addEventListener('click', cancelRun);
   $('btn-test').addEventListener('click', testConnection);
+  $('btn-key-create').addEventListener('click', createKey);
+  $('btn-key-export').addEventListener('click', exportKey);
+  $('btn-key-import').addEventListener('click', importKey);
   $('btn-fp').addEventListener('click', fetchFingerprint);
   $('btn-snaps').addEventListener('click', loadSnapshots);
   $('btn-log').addEventListener('click', loadLog);

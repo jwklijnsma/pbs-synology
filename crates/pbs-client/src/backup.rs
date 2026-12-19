@@ -10,6 +10,7 @@
 //! 4. `POST dynamic_close` with chunk count, size and index checksum
 
 use std::collections::{HashSet, VecDeque};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use bytes::Bytes;
@@ -23,9 +24,10 @@ use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
 
 use crate::blob;
+use crate::crypt::CryptConfig;
 use crate::http::{PbsClient, encode_query, parse_api_response};
 use crate::index::{dynamic_index_csum, parse_dynamic_index};
-use crate::manifest::{MANIFEST_BLOB_NAME, Manifest};
+use crate::manifest::{CRYPT_ENCRYPT, CRYPT_NONE, MANIFEST_BLOB_NAME, Manifest};
 
 pub const PROTOCOL_ID: &str = "proxmox-backup-protocol-v1";
 /// Average chunk size for file archives (same as proxmox-backup-client).
@@ -41,6 +43,7 @@ pub struct BackupSession {
     pub backup_id: String,
     pub backup_time: i64,
     known: HashSet<[u8; 32]>,
+    crypt: Option<Arc<CryptConfig>>,
     finished: bool,
 }
 
@@ -79,11 +82,21 @@ pub struct ArchiveResult {
     pub size: u64,
     pub csum: [u8; 32],
     pub stats: UploadStats,
+    /// The chunks of this archive are encrypted.
+    pub encrypted: bool,
 }
 
 impl BackupSession {
     /// Open a new backup snapshot `backup_type/backup_id/backup_time`.
-    pub async fn start(client: &PbsClient, backup_type: &str, backup_id: &str, backup_time: i64) -> Result<Self> {
+    /// With `crypt` every chunk is encrypted on this machine before it is sent
+    /// and the manifest is signed; the server never sees the key.
+    pub async fn start(
+        client: &PbsClient,
+        backup_type: &str,
+        backup_id: &str,
+        backup_time: i64,
+        crypt: Option<Arc<CryptConfig>>,
+    ) -> Result<Self> {
         let p = client.params();
         let mut q: Vec<(&str, String)> = vec![
             ("backup-type", backup_type.to_string()),
@@ -140,7 +153,11 @@ impl BackupSession {
         });
         let h2 = h2.ready().await?;
 
-        info!("started backup {backup_type}/{backup_id}/{backup_time} on {}", p.display());
+        info!(
+            "started backup {backup_type}/{backup_id}/{backup_time} on {}{}",
+            p.display(),
+            crypt.as_ref().map(|c| format!(" (encrypted, key {})", c.fingerprint())).unwrap_or_default()
+        );
         Ok(Self {
             h2,
             conn_task,
@@ -148,6 +165,7 @@ impl BackupSession {
             backup_id: backup_id.into(),
             backup_time,
             known: HashSet::new(),
+            crypt,
             finished: false,
         })
     }
@@ -247,9 +265,16 @@ impl BackupSession {
         let Some(info) = previous.lookup(archive) else {
             return Ok(0);
         };
-        if info.crypt_mode != "none" {
-            warn!("previous {archive} is encrypted - not reusing chunks");
+        let want = if self.crypt.is_some() { CRYPT_ENCRYPT } else { CRYPT_NONE };
+        if info.crypt_mode != want {
+            warn!("previous {archive} was stored with encryption mode '{}' - not reusing its chunks", info.crypt_mode);
             return Ok(0);
+        }
+        if let Some(crypt) = &self.crypt {
+            if previous.key_fingerprint() != Some(crypt.fingerprint()) {
+                warn!("previous {archive} was encrypted with a different key - uploading everything again");
+                return Ok(0);
+            }
         }
         let raw = self.download("previous", &[("archive-name", archive.to_string())]).await?;
         let entries = parse_dynamic_index(&raw)?;
@@ -263,11 +288,13 @@ impl BackupSession {
     }
 
     /// Upload a small file as blob (`*.blob`). Returns `(encoded size, sha256 of encoded blob)`.
-    pub async fn upload_blob(&self, name: &str, data: &[u8]) -> Result<(u64, [u8; 32])> {
+    /// With `encrypt` the blob is encrypted with the session key.
+    pub async fn upload_blob(&self, name: &str, data: &[u8], encrypt: bool) -> Result<(u64, [u8; 32])> {
         if !name.ends_with(".blob") {
             bail!("blob name must end with .blob");
         }
-        let raw = blob::encode(data, true)?;
+        let crypt = if encrypt { self.crypt.as_deref() } else { None };
+        let raw = blob::encode_with(data, true, crypt)?;
         let size = raw.len() as u64;
         let csum = blob::sha256(&raw);
         let q = [("file-name", name.to_string()), ("encoded-size", size.to_string())];
@@ -288,6 +315,7 @@ impl BackupSession {
             .with_context(|| format!("unable to create archive {name}"))?
             .as_u64()
             .ok_or_else(|| anyhow!("server returned no writer id"))?;
+        let crypt = self.crypt.clone();
         Ok(ArchiveUpload {
             session: self,
             wid,
@@ -300,13 +328,20 @@ impl BackupSession {
             batch_offsets: Vec::new(),
             stats: UploadStats::default(),
             max_inflight: max_inflight.clamp(1, 64),
+            crypt,
         })
     }
 
     /// Upload the manifest and commit the snapshot.
+    /// With a key the manifest is signed first. It stays readable for the
+    /// server (it lists archive names and sizes) but can not be forged.
     pub async fn finish(mut self, manifest: &Manifest) -> Result<()> {
-        let json = serde_json::to_vec_pretty(manifest)?;
-        self.upload_blob(MANIFEST_BLOB_NAME, &json).await?;
+        let mut manifest = manifest.clone();
+        if let Some(crypt) = &self.crypt {
+            manifest.sign(crypt)?;
+        }
+        let json = serde_json::to_vec_pretty(&manifest)?;
+        self.upload_blob(MANIFEST_BLOB_NAME, &json, false).await?;
         self.call("POST", "finish", &[], None).await.context("finishing the backup failed")?;
         self.finished = true;
         info!("backup {}/{}/{} finished", self.backup_type, self.backup_id, self.backup_time);
@@ -336,6 +371,7 @@ pub struct ArchiveUpload<'a> {
     batch_offsets: Vec<u64>,
     pub stats: UploadStats,
     max_inflight: usize,
+    crypt: Option<Arc<CryptConfig>>,
 }
 
 impl ArchiveUpload<'_> {
@@ -352,7 +388,10 @@ impl ArchiveUpload<'_> {
             bail!("chunk too large ({} bytes)", data.len());
         }
         let len = data.len() as u64;
-        let digest = blob::chunk_digest(&data);
+        let digest = match &self.crypt {
+            Some(crypt) => crypt.compute_digest(&data),
+            None => blob::chunk_digest(&data),
+        };
         let start = self.offset;
         self.offset += len;
         self.csum.update(self.offset.to_le_bytes());
@@ -369,8 +408,10 @@ impl ArchiveUpload<'_> {
             self.stats.new_bytes += len;
             let h2 = self.session.h2.clone();
             let wid = self.wid;
+            let crypt = self.crypt.clone();
             let task = tokio::spawn(async move {
-                let raw = tokio::task::spawn_blocking(move || blob::encode(&data, true)).await??;
+                let raw =
+                    tokio::task::spawn_blocking(move || blob::encode_with(&data, true, crypt.as_deref())).await??;
                 let encoded = raw.len() as u64;
                 let q = [
                     ("wid", wid.to_string()),
@@ -458,7 +499,13 @@ impl ArchiveUpload<'_> {
             .call("POST", "dynamic_close", &q, None)
             .await
             .with_context(|| format!("closing {} failed", self.name))?;
-        Ok(ArchiveResult { name: self.name.clone(), size: self.offset, csum, stats: self.stats.clone() })
+        Ok(ArchiveResult {
+            name: self.name.clone(),
+            size: self.offset,
+            csum,
+            stats: self.stats.clone(),
+            encrypted: self.crypt.is_some(),
+        })
     }
 }
 

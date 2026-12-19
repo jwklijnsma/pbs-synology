@@ -1,6 +1,7 @@
 //! Shared types for the PBS Agent for Synology (daemon, CLI and DSM web API).
 
 pub mod config;
+#[cfg(unix)]
 pub mod ipc;
 pub mod paths;
 pub mod schedule;

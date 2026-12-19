@@ -10,6 +10,8 @@ This is the Synology version of [voltpods/Windows-Agent-for-PBS](https://github.
 - **Unix metadata.** The archives store owner, group, mode, mtime and symlinks. Synology junk is skipped: `@eaDir`, `#recycle`, `#snapshot`, `.DS_Store`, and similar.
 - **DSM integration.** A Package Center package with a web UI for admins: status, *Back up now*, server settings with *Test connection* and *Fetch fingerprint*, a folder picker, the schedule, snapshots and the log.
 - **Static binaries** for every Synology CPU family. No dependencies on the NAS.
+- **Client-side encryption** (AES-256-GCM, key file compatible with `proxmox-backup-client`). See the Encryption page in the docs.
+- **`pbs-backup`: the same engine for Linux, macOS, Windows and Android**, on every common CPU (amd64, arm64, armv7, 386, riscv64 and more). See the Other platforms page in the docs.
 
 | CPU family | Package | Example models |
 |---|---|---|

@@ -20,7 +20,9 @@ nav = [
   { "Usage" = [
     { "Btrfs snapshots and root" = "snapshots.md" },
     { "Command line" = "cli.md" },
+    { "Encryption" = "encryption.md" },
     { "Restore" = "restore.md" },
+    { "Other platforms" = "client.md" },
   ] },
   { "Reference" = [
     { "Security" = "security.md" },

@@ -7,9 +7,11 @@
 use std::path::PathBuf;
 
 pub fn data_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("PBS_AGENT_DATA_DIR") {
-        if !dir.is_empty() {
-            return PathBuf::from(dir);
+    for var in ["PBS_AGENT_DATA_DIR", "PBS_BACKUP_DATA_DIR"] {
+        if let Ok(dir) = std::env::var(var) {
+            if !dir.is_empty() {
+                return PathBuf::from(dir);
+            }
         }
     }
     // DSM 7: $SYNOPKG_PKGVAR. DSM 6: the persistent package etc directory.
@@ -19,7 +21,40 @@ pub fn data_dir() -> PathBuf {
             return dsm;
         }
     }
-    PathBuf::from("/var/lib/pbs-agent")
+    portable_data_dir()
+}
+
+/// Per-user data directory of the `pbs-backup` client on other systems.
+fn portable_data_dir() -> PathBuf {
+    let env_dir = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(windows) {
+        if let Some(appdata) = env_dir("APPDATA") {
+            return appdata.join("pbs-backup");
+        }
+    } else if cfg!(target_os = "macos") {
+        if let Some(home) = env_dir("HOME") {
+            return home.join("Library").join("Application Support").join("pbs-backup");
+        }
+    } else {
+        #[cfg(unix)]
+        let is_root = unsafe { libc::geteuid() } == 0;
+        #[cfg(not(unix))]
+        let is_root = false;
+        // root keeps the historic location (also used by tests and plain Linux installs)
+        if !is_root || cfg!(target_os = "android") {
+            if let Some(xdg) = env_dir("XDG_CONFIG_HOME") {
+                return xdg.join("pbs-backup");
+            }
+            if let Some(home) = env_dir("HOME") {
+                return home.join(".config").join("pbs-backup");
+            }
+        }
+    }
+    if cfg!(target_os = "android") {
+        // `adb shell` has no HOME; this directory is writable for the shell user.
+        return PathBuf::from("/data/local/tmp/pbs-backup");
+    }
+    PathBuf::from(if cfg!(windows) { "pbs-backup-data" } else { "/var/lib/pbs-agent" })
 }
 
 pub fn config_path() -> PathBuf {
@@ -28,6 +63,16 @@ pub fn config_path() -> PathBuf {
 
 pub fn secret_path() -> PathBuf {
     data_dir().join("token.secret")
+}
+
+/// The encryption key file (PBS key file format).
+pub fn keyfile_path() -> PathBuf {
+    data_dir().join("encryption-key.json")
+}
+
+/// Optional file with the passphrase of a protected key file (unattended runs).
+pub fn passphrase_path() -> PathBuf {
+    data_dir().join("key.passphrase")
 }
 
 pub fn state_path() -> PathBuf {

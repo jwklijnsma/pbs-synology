@@ -21,6 +21,7 @@ use agent_common::config::Config;
 use agent_common::state::{Progress, RunStats};
 use pbs_client::backup::{ARCHIVE_CHUNK_SIZE, CATALOG_CHUNK_SIZE};
 use pbs_client::chunker::ChunkingWriter;
+use pbs_client::crypt::CryptConfig;
 use pbs_client::manifest::CATALOG_NAME;
 use pbs_client::{BackupSession, Manifest, PbsClient, ServerParams, UploadStats};
 
@@ -38,6 +39,8 @@ pub struct JobOutcome {
     pub stats: RunStats,
     pub warnings: Vec<String>,
     pub used_snapshot: bool,
+    /// The backup was encrypted on this machine.
+    pub encrypted: bool,
 }
 
 struct SourcePlan {
@@ -51,10 +54,24 @@ fn set_phase(progress: &Mutex<Progress>, phase: &str) {
     progress.lock().unwrap().phase = phase.to_string();
 }
 
+/// Normalise a configured source path: no trailing separators (except a bare root).
+fn source_path(path: &str) -> PathBuf {
+    let p = path.trim();
+    let trimmed = if cfg!(windows) { p.trim_end_matches(['/', '\\']) } else { p.trim_end_matches('/') };
+    if trimmed.is_empty() {
+        return PathBuf::from(if cfg!(windows) { "\\" } else { "/" });
+    }
+    if cfg!(windows) && trimmed.len() == 2 && trimmed.ends_with(':') {
+        return PathBuf::from(format!("{trimmed}\\"));
+    }
+    PathBuf::from(trimmed)
+}
+
 /// Run a backup with the given configuration. Blocking; call from a dedicated thread.
 pub fn run_backup(cfg: &Config, progress: Arc<Mutex<Progress>>, cancel: Arc<AtomicBool>) -> Result<JobOutcome> {
     cfg.validate()?;
     let secret = cfg.server.secret()?;
+    let crypt = crate::keystore::load_crypt(&cfg.encryption)?;
     let client = PbsClient::new(ServerParams::from_config(&cfg.server, secret)?)?;
     let excluder = Arc::new(Excluder::new(&cfg.backup)?);
     let mut warnings = Vec::new();
@@ -68,13 +85,17 @@ pub fn run_backup(cfg: &Config, progress: Arc<Mutex<Progress>>, cancel: Arc<Atom
     let mut live_paths = Vec::new();
     let mut plans = Vec::new();
     for src in &cfg.backup.sources {
-        let live = PathBuf::from(src.path.trim().trim_end_matches('/'));
+        let live = source_path(&src.path);
         if std::fs::read_dir(&live).is_err() {
             let msg = if live.is_dir() {
-                format!(
-                    "source {} is not readable - grant the PBSAgent user Read access (Control Panel > Shared Folder > Edit > Permissions > System internal user) - skipped",
-                    src.path
-                )
+                if cfg!(target_os = "linux") {
+                    format!(
+                        "source {} is not readable - on DSM grant the PBSAgent user Read access (Control Panel > Shared Folder > Edit > Permissions > System internal user), elsewhere check the folder permissions - skipped",
+                        src.path
+                    )
+                } else {
+                    format!("source {} is not readable - check the folder permissions - skipped", src.path)
+                }
             } else {
                 format!("source {} does not exist or is not a folder - skipped", src.path)
             };
@@ -115,10 +136,12 @@ pub fn run_backup(cfg: &Config, progress: Arc<Mutex<Progress>>, cancel: Arc<Atom
         .build()?;
 
     let backup_id = cfg.backup.effective_backup_id();
+    let encrypted = crypt.is_some();
     let options = EncodeOptions { preserve_owner: cfg.backup.preserve_owner, symlinks: cfg.backup.symlinks };
     let result = rt.block_on(upload_all(
         &client,
         &backup_id,
+        crypt,
         plans,
         cfg.backup.upload_concurrency,
         options,
@@ -149,6 +172,7 @@ pub fn run_backup(cfg: &Config, progress: Arc<Mutex<Progress>>, cancel: Arc<Atom
         stats,
         warnings,
         used_snapshot,
+        encrypted,
     })
 }
 
@@ -157,6 +181,7 @@ type UploadAllResult = (i64, UploadStats, WalkStats, Vec<String>);
 async fn upload_all(
     client: &PbsClient,
     backup_id: &str,
+    crypt: Option<Arc<CryptConfig>>,
     plans: Vec<SourcePlan>,
     concurrency: usize,
     options: EncodeOptions,
@@ -166,7 +191,7 @@ async fn upload_all(
 ) -> Result<UploadAllResult> {
     set_phase(&progress, "Connecting to backup server");
     let backup_time = Utc::now().timestamp();
-    let mut session = BackupSession::start(client, BACKUP_TYPE, backup_id, backup_time).await?;
+    let mut session = BackupSession::start(client, BACKUP_TYPE, backup_id, backup_time, crypt).await?;
     let previous = session.previous_manifest().await.unwrap_or(None);
     if let Some(prev) = &previous {
         info!("previous snapshot from {} found - incremental upload", prev.backup_time);
@@ -191,7 +216,8 @@ async fn upload_all(
             }
         }
 
-        let logical = plan.live.to_string_lossy().into_owned();
+        // Exclude patterns and progress use `/` separators on every system.
+        let logical = plan.live.to_string_lossy().replace('\\', "/");
         set_phase(&progress, &format!("Backing up {}", plan.live.display()));
         progress.lock().unwrap().current_archive = name.clone();
 
@@ -248,7 +274,7 @@ async fn upload_all(
             agent_common::util::format_bytes(result.stats.new_bytes),
             agent_common::util::format_bytes(result.stats.uploaded_bytes),
         );
-        manifest.add_file(&result.name, result.size, result.csum);
+        manifest.add_file_mode(&result.name, result.size, result.csum, result.encrypted);
         total.add(&result.stats);
         walk_total.files += stats.files;
         walk_total.dirs += stats.dirs;
@@ -278,7 +304,7 @@ async fn upload_all(
         cat_upload.add_chunk(c).await?;
     }
     let cat = cat_upload.close().await?;
-    manifest.add_file(&cat.name, cat.size, cat.csum);
+    manifest.add_file_mode(&cat.name, cat.size, cat.csum, cat.encrypted);
 
     if cancel.load(Ordering::Relaxed) {
         bail!("backup cancelled");
@@ -286,4 +312,15 @@ async fn upload_all(
     set_phase(&progress, "Finishing snapshot");
     session.finish(&manifest).await?;
     Ok((backup_time, total, walk_total, warnings))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_paths_are_trimmed() {
+        assert_eq!(source_path(" /volume1/homes/ "), PathBuf::from("/volume1/homes"));
+        assert_eq!(source_path("/"), PathBuf::from("/"));
+    }
 }

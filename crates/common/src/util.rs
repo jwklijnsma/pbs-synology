@@ -1,14 +1,35 @@
 //! Small helpers.
 
-/// The NAS host name (DSM "Server name"), used as the default PBS backup id.
+/// The computer's host name (DSM "Server name" on a NAS), the default PBS backup id.
 pub fn hostname() -> String {
+    raw_hostname()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "host".to_string())
+        .to_lowercase()
+}
+
+#[cfg(unix)]
+fn raw_hostname() -> Option<String> {
+    let mut buf = [0u8; 256];
+    // SAFETY: the buffer is valid for `buf.len()` bytes; one byte stays free for the NUL.
+    let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len() - 1) };
+    if rc == 0 {
+        let end = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
+        let name = String::from_utf8_lossy(&buf[..end]).into_owned();
+        if !name.is_empty() && name != "localhost" {
+            return Some(name);
+        }
+    }
     std::fs::read_to_string("/proc/sys/kernel/hostname")
         .ok()
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "synology".to_string())
-        .to_lowercase()
+        .or_else(|| std::env::var("HOSTNAME").ok())
+}
+
+#[cfg(not(unix))]
+fn raw_hostname() -> Option<String> {
+    std::env::var("COMPUTERNAME").ok().or_else(|| std::env::var("HOSTNAME").ok())
 }
 
 /// Make a string safe for PBS backup ids / archive names:
