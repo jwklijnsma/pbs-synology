@@ -31,7 +31,7 @@ jobs:
           && !endsWith(github.event.pull_request.user.login, '[bot]')
           && !startsWith(github.event.pull_request.head.ref, 'renovate/')
           && !contains(github.event.pull_request.labels.*.name, 'no-release'))
-    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
+    runs-on: ubuntu-latest   # API calls only; the pull_request_target run failed at startup with the self-hosted expression
     timeout-minutes: 120
     permissions:
       contents: read
