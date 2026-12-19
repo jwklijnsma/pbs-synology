@@ -17,6 +17,12 @@ on:
         type: string
         required: true
 
+# A newer push to the same PR replaces the older run (the matrix is 20+ jobs);
+# main and release builds are never cancelled.
+concurrency:
+  group: build-${{ inputs.tag || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
