@@ -15,6 +15,7 @@ pub mod osext;
 pub mod format;
 
 pub(crate) mod util;
+pub(crate) mod endian;
 
 pub mod accessor;
 pub mod binary_tree_array;

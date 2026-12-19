@@ -10,7 +10,6 @@ description = "Proxmox Archive format support library (vendored for PBS Agent wi
 doctest = false
 
 [dependencies]
-endian_trait = { version = "0.6", features = ["arrays"] }
 siphasher = "1"
 
 tokio = { version = "1.0", optional = true, default-features = false }

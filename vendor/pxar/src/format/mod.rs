@@ -47,7 +47,7 @@ use crate::osext::OsStrExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use endian_trait::Endian;
+use crate::endian::Endian;
 use siphasher::sip::SipHasher24;
 
 pub mod acl;
@@ -115,13 +115,29 @@ pub const PXAR_PAYLOAD_START_MARKER: u64 = 0x834c68c2194a4ed2;
 /// The end marker used in the separate payload stream
 pub const PXAR_PAYLOAD_TAIL_MARKER: u64 = 0x6c72b78b984c81b5;
 
-#[derive(Debug, Endian)]
+#[derive(Debug)]
 #[repr(C)]
 pub struct Header {
     /// The item type (see `PXAR_` constants).
     pub htype: u64,
     /// The size of the item, including the size of `Header`.
     full_size: u64,
+}
+
+impl Endian for Header {
+    fn to_le(self) -> Self {
+        Self {
+            htype: self.htype.to_le(),
+            full_size: self.full_size.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            htype: self.htype.from_le(),
+            full_size: self.full_size.from_le(),
+        }
+    }
 }
 
 impl Header {
@@ -223,7 +239,7 @@ pub enum SignedDuration {
     Negative(Duration),
 }
 
-#[derive(Clone, Debug, Default, Endian, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 #[repr(C)]
 pub struct StatxTimestamp {
     /// Seconds since the epoch (unix time).
@@ -234,6 +250,24 @@ pub struct StatxTimestamp {
 
     /// (Erroneously introduced padding...)
     _zero: u32,
+}
+
+impl Endian for StatxTimestamp {
+    fn to_le(self) -> Self {
+        Self {
+            secs: self.secs.to_le(),
+            nanos: self.nanos.to_le(),
+            _zero: self._zero.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            secs: self.secs.from_le(),
+            nanos: self.nanos.from_le(),
+            _zero: self._zero.from_le(),
+        }
+    }
 }
 
 impl From<SystemTime> for StatxTimestamp {
@@ -367,7 +401,7 @@ fn test_statx_timestamp() {
     );
     assert_eq!(tx.system_time(), system_time);
 }
-#[derive(Clone, Debug, Default, Endian)]
+#[derive(Clone, Debug, Default)]
 #[cfg_attr(feature = "test-harness", derive(Eq, PartialEq))]
 #[repr(C)]
 pub struct Stat_V1 {
@@ -376,6 +410,28 @@ pub struct Stat_V1 {
     pub uid: u32,
     pub gid: u32,
     pub mtime: u64,
+}
+
+impl Endian for Stat_V1 {
+    fn to_le(self) -> Self {
+        Self {
+            mode: self.mode.to_le(),
+            flags: self.flags.to_le(),
+            uid: self.uid.to_le(),
+            gid: self.gid.to_le(),
+            mtime: self.mtime.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            mode: self.mode.from_le(),
+            flags: self.flags.from_le(),
+            uid: self.uid.from_le(),
+            gid: self.gid.from_le(),
+            mtime: self.mtime.from_le(),
+        }
+    }
 }
 
 impl From<Stat_V1> for Stat {
@@ -390,7 +446,7 @@ impl From<Stat_V1> for Stat {
     }
 }
 
-#[derive(Clone, Debug, Default, Endian, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "test-harness", derive(Eq))]
 #[repr(C)]
 pub struct Stat {
@@ -399,6 +455,28 @@ pub struct Stat {
     pub uid: u32,
     pub gid: u32,
     pub mtime: StatxTimestamp,
+}
+
+impl Endian for Stat {
+    fn to_le(self) -> Self {
+        Self {
+            mode: self.mode.to_le(),
+            flags: self.flags.to_le(),
+            uid: self.uid.to_le(),
+            gid: self.gid.to_le(),
+            mtime: self.mtime.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            mode: self.mode.from_le(),
+            flags: self.flags.from_le(),
+            uid: self.uid.from_le(),
+            gid: self.gid.from_le(),
+            mtime: self.mtime.from_le(),
+        }
+    }
 }
 
 /// Builder pattern methods.
@@ -683,11 +761,27 @@ impl PartialEq for XAttr {
     }
 }
 
-#[derive(Clone, Debug, Endian, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 #[repr(C)]
 pub struct Device {
     pub major: u64,
     pub minor: u64,
+}
+
+impl Endian for Device {
+    fn to_le(self) -> Self {
+        Self {
+            major: self.major.to_le(),
+            minor: self.minor.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            major: self.major.from_le(),
+            minor: self.minor.from_le(),
+        }
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -741,15 +835,29 @@ pub struct FCaps {
     pub data: Vec<u8>,
 }
 
-#[derive(Clone, Copy, Debug, Endian, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(C)]
 pub struct QuotaProjectId {
     pub projid: u64,
 }
 
+impl Endian for QuotaProjectId {
+    fn to_le(self) -> Self {
+        Self {
+            projid: self.projid.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            projid: self.projid.from_le(),
+        }
+    }
+}
+
 /// An entry in the "goodbye table" in a pxar archive. This is required for random access inside
 /// pxar archives.
-#[derive(Clone, Debug, Endian)]
+#[derive(Clone, Debug)]
 #[repr(C)]
 pub struct GoodbyeItem {
     /// SipHash24 of the directory item name. The last GOODBYE item uses the special hash value
@@ -768,6 +876,24 @@ pub struct GoodbyeItem {
     pub size: u64,
 }
 
+impl Endian for GoodbyeItem {
+    fn to_le(self) -> Self {
+        Self {
+            hash: self.hash.to_le(),
+            offset: self.offset.to_le(),
+            size: self.size.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            hash: self.hash.from_le(),
+            offset: self.offset.from_le(),
+            size: self.size.from_le(),
+        }
+    }
+}
+
 impl GoodbyeItem {
     /// Create a new [`GoodbyeItem`] by hashing the name, and storing the hash along with the
     /// offset and size information.
@@ -778,10 +904,26 @@ impl GoodbyeItem {
 }
 
 /// References a regular file payload found in a separated payload archive
-#[derive(Clone, Debug, Endian)]
+#[derive(Clone, Debug)]
 pub struct PayloadRef {
     pub offset: u64,
     pub size: u64,
+}
+
+impl Endian for PayloadRef {
+    fn to_le(self) -> Self {
+        Self {
+            offset: self.offset.to_le(),
+            size: self.size.to_le(),
+        }
+    }
+
+    fn from_le(self) -> Self {
+        Self {
+            offset: self.offset.from_le(),
+            size: self.size.from_le(),
+        }
+    }
 }
 
 impl PayloadRef {
