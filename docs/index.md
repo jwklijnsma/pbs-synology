@@ -24,6 +24,19 @@ package — no `proxmox-backup-client`, Docker or Debian chroot.
 
 </div>
 
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph nas[Synology NAS]
+    ui[DSM web UI<br>settings, schedule, Back up now] --> agent[PBS agent<br>static Rust binary]
+    folders[(Shared folders)] -- "Btrfs snapshot as root,<br>otherwise the live files" --> agent
+  end
+  agent -- "PBS backup protocol<br>only new chunks, optional encryption" --> pbs[(Proxmox Backup Server<br>one snapshot per run)]
+  pbs --> restore[Browse and restore single files<br>in the PBS web UI]
+  other[pbs-backup on Linux, macOS,<br>Windows and Android] -- "same engine" --> pbs
+```
+
 ## Features
 
 | Feature | What you get |
