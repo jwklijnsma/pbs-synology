@@ -22,6 +22,19 @@ This is the Synology version of [voltpods/Windows-Agent-for-PBS](https://github.
 
 There are builds for DSM 6.x (`dsm6`) and DSM 7.x (`dsm7`).
 
+## How it works
+
+```mermaid
+flowchart LR
+  subgraph nas[Synology NAS]
+    ui[DSM web UI<br>settings, schedule, Back up now] --> agent[PBS agent<br>static Rust binary]
+    folders[(Shared folders)] -- "Btrfs snapshot as root,<br>otherwise the live files" --> agent
+  end
+  agent -- "PBS backup protocol<br>only new chunks, optional encryption" --> pbs[(Proxmox Backup Server<br>one snapshot per run)]
+  pbs --> restore[Browse and restore single files<br>in the PBS web UI]
+  other[pbs-backup on Linux, macOS,<br>Windows and Android] -- "same engine" --> pbs
+```
+
 ## Install
 
 ### Option A: Package Center source (gets updates)

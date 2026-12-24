@@ -208,6 +208,10 @@ jobs:
 
   client-macos:
     needs: test
+    # Not on pull requests: hosted macOS arm64 runners are often short on capacity, and a
+    # job that never gets a runner is cancelled after ~20 minutes, which turned every PR
+    # red and blocked automerge. main and release builds still build and test on macOS.
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 120
     steps:
