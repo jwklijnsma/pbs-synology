@@ -40,6 +40,13 @@ OUT="$(cd "$OUT" && pwd)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
+# DSM loads ui/style.css of every installed package into its own pages, sign-in
+# page included, where our generic rules (.tab, button, body) would break DSM.
+if [ -e "$ROOT/package/ui/style.css" ]; then
+    echo "package/ui/style.css is loaded by DSM itself; use another file name" >&2
+    exit 1
+fi
+
 # --- package.tgz: what gets unpacked to /var/packages/PBSAgent/target ---
 INNER="$WORK/inner"
 mkdir -p "$INNER/bin" "$INNER/etc"
