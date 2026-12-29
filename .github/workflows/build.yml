@@ -292,8 +292,9 @@ jobs:
 
   publish:
     # only when called by release.yml for a new tag; the experimental CPU families may fail without blocking
+    # a macOS job that never got a runner is 'cancelled': release without the macOS client then
     needs: [build, client-linux, client-windows, client-macos, client-android]
-    if: ${{ !cancelled() && inputs.tag != '' && needs.build.result == 'success' && needs.client-windows.result == 'success' && needs.client-macos.result == 'success' && needs.client-android.result == 'success' }}
+    if: ${{ !cancelled() && inputs.tag != '' && needs.build.result == 'success' && needs.client-windows.result == 'success' && needs.client-macos.result != 'failure' && needs.client-android.result == 'success' }}
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","projects"]') }}
     timeout-minutes: 120
     permissions:
